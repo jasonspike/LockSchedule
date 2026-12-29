@@ -12,8 +12,13 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.spike.lockschedule.BuildConfig
 import com.spike.lockschedule.R
 import com.spike.lockschedule.data.PrefsStore
+import com.spike.lockschedule.data.ScheduleDbHelper
 import com.spike.lockschedule.databinding.DialogSettingsBinding
 import com.spike.lockschedule.notification.LockNotificationManager
+import com.spike.lockschedule.security.TokenStore
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 class SettingsBottomSheet(
     private val prefs: PrefsStore,
@@ -22,6 +27,7 @@ class SettingsBottomSheet(
     private val onRequestCalendarSync: () -> Unit,
     private val onOpenNotifSettings: () -> Unit,
     private val onRefreshNow: () -> Unit,
+    private val onOpenSyncSettings: () -> Unit,
     private val onCheckUpdateNow: () -> Unit,
     private val onMessage: (Int) -> Unit
 ) : BottomSheetDialogFragment() {
@@ -92,6 +98,11 @@ class SettingsBottomSheet(
             dismiss()
         }
 
+        binding.btnOpenSyncSettings.setOnClickListener {
+            dismiss()
+            onOpenSyncSettings()
+        }
+
         binding.btnMirrorConfig.setOnClickListener {
             showMirrorDialog()
         }
@@ -152,6 +163,27 @@ class SettingsBottomSheet(
         binding.tvDiagChannel.setTextColor(
             ContextCompat.getColor(ctx, if (chOk) R.color.done_green else R.color.text_secondary)
         )
+
+        if (prefs.syncEnabled && TokenStore.hasToken(ctx)) {
+            val pending = ScheduleDbHelper(ctx).getPendingOutboxCount()
+            if (pending > 0) {
+                binding.tvSyncStatusBadge.text = getString(R.string.sync_status_pending, pending)
+                binding.tvSyncStatusBadge.setTextColor(ContextCompat.getColor(ctx, R.color.accent))
+            } else {
+                val timeStr = if (prefs.lastSyncAt > 0L) {
+                    Instant.ofEpochMilli(prefs.lastSyncAt)
+                        .atZone(ZoneId.systemDefault())
+                        .format(DateTimeFormatter.ofPattern("HH:mm"))
+                } else {
+                    "刚刚"
+                }
+                binding.tvSyncStatusBadge.text = getString(R.string.sync_status_ok, timeStr)
+                binding.tvSyncStatusBadge.setTextColor(ContextCompat.getColor(ctx, R.color.done_green))
+            }
+        } else {
+            binding.tvSyncStatusBadge.setText(R.string.sync_status_off)
+            binding.tvSyncStatusBadge.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
+        }
     }
 
     override fun onDestroyView() {

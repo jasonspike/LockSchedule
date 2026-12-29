@@ -53,6 +53,61 @@ class PrefsStore(context: Context) {
         get() = prefs.getString(KEY_UPDATE_MIRROR_PREFIX, "").orEmpty()
         set(value) = prefs.edit().putString(KEY_UPDATE_MIRROR_PREFIX, value.trim()).apply()
 
+    // Cloud Sync (Agent <-> Phone)
+    var syncEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SYNC_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_SYNC_ENABLED, value).apply()
+
+    var syncRepo: String
+        get() = prefs.getString(KEY_SYNC_REPO, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_SYNC_REPO, value.trim()).apply()
+
+    var syncBranch: String
+        get() = prefs.getString(KEY_SYNC_BRANCH, "main").orEmpty().ifBlank { "main" }
+        set(value) = prefs.edit().putString(KEY_SYNC_BRANCH, value.trim().ifBlank { "main" }).apply()
+
+    var syncPath: String
+        get() = prefs.getString(KEY_SYNC_PATH, "sync/head.jsonl").orEmpty().ifBlank { "sync/head.jsonl" }
+        set(value) = prefs.edit().putString(KEY_SYNC_PATH, value.trim().ifBlank { "sync/head.jsonl" }).apply()
+
+    var syncTasksEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SYNC_TASKS_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_SYNC_TASKS_ENABLED, value).apply()
+
+    // Default OFF for privacy: user explicitly opts in to share diary with Agent
+    var syncNotesEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SYNC_NOTES_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_SYNC_NOTES_ENABLED, value).apply()
+
+    var syncAgentSummaryEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SYNC_AGENT_SUMMARY_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_SYNC_AGENT_SUMMARY_ENABLED, value).apply()
+
+    // 0 = manual only, -1 = on app open only, 30 / 60 / 180 = periodic minutes
+    var syncIntervalMinutes: Int
+        get() = prefs.getInt(KEY_SYNC_INTERVAL_MINUTES, 60)
+        set(value) = prefs.edit().putInt(KEY_SYNC_INTERVAL_MINUTES, value).apply()
+
+    var syncEtag: String
+        get() = prefs.getString(KEY_SYNC_ETAG, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_SYNC_ETAG, value).apply()
+
+    var lastSyncAt: Long
+        get() = prefs.getLong(KEY_LAST_SYNC_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_SYNC_AT, value).apply()
+
+    var lastSyncError: String
+        get() = prefs.getString(KEY_LAST_SYNC_ERROR, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_LAST_SYNC_ERROR, value).apply()
+
+    var hasSeededSyncBootstrap: Boolean
+        get() = prefs.getBoolean(KEY_HAS_SEEDED_SYNC_BOOTSTRAP, false)
+        set(value) = prefs.edit().putBoolean(KEY_HAS_SEEDED_SYNC_BOOTSTRAP, value).apply()
+
+    var hasSeededNoteBootstrap: Boolean
+        get() = prefs.getBoolean(KEY_HAS_SEEDED_NOTE_BOOTSTRAP, false)
+        set(value) = prefs.edit().putBoolean(KEY_HAS_SEEDED_NOTE_BOOTSTRAP, value).apply()
+
     companion object {
         private const val PREFS_NAME = "lock_schedule_prefs"
         private const val KEY_LOCK_CARD_ENABLED = "lock_card_enabled"
@@ -67,5 +122,19 @@ class PrefsStore(context: Context) {
         private const val KEY_LAST_UPDATE_CHECK_AT = "last_update_check_at"
         private const val KEY_IGNORED_VERSION_CODE = "ignored_version_code"
         private const val KEY_UPDATE_MIRROR_PREFIX = "update_mirror_prefix"
+
+        private const val KEY_SYNC_ENABLED = "sync_enabled"
+        private const val KEY_SYNC_REPO = "sync_repo"
+        private const val KEY_SYNC_BRANCH = "sync_branch"
+        private const val KEY_SYNC_PATH = "sync_path"
+        private const val KEY_SYNC_TASKS_ENABLED = "sync_tasks_enabled"
+        private const val KEY_SYNC_NOTES_ENABLED = "sync_notes_enabled"
+        private const val KEY_SYNC_AGENT_SUMMARY_ENABLED = "sync_agent_summary_enabled"
+        private const val KEY_SYNC_INTERVAL_MINUTES = "sync_interval_minutes"
+        private const val KEY_SYNC_ETAG = "sync_etag"
+        private const val KEY_LAST_SYNC_AT = "last_sync_at"
+        private const val KEY_LAST_SYNC_ERROR = "last_sync_error"
+        private const val KEY_HAS_SEEDED_SYNC_BOOTSTRAP = "has_seeded_sync_bootstrap"
+        private const val KEY_HAS_SEEDED_NOTE_BOOTSTRAP = "has_seeded_note_bootstrap"
     }
 }

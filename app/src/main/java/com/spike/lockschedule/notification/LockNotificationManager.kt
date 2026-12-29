@@ -110,12 +110,20 @@ object LockNotificationManager {
         )
 
         val privacy = prefs.privacyMode
+        val showSyncBtn = prefs.syncEnabled
         val collapsed = buildCollapsedView(
             context, items, remaining, total, privacy, todayStr, contentPendingIntent
         )
         val expanded = buildExpandedView(
-            context, items, remaining, total, currentPage, totalPages, privacy, todayStr, contentPendingIntent
+            context, items, remaining, total, currentPage, totalPages, privacy, showSyncBtn, todayStr, contentPendingIntent
         )
+
+        val nextMidnightMs = java.time.LocalDate.now()
+            .plusDays(1)
+            .atStartOfDay(java.time.ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+        val timeoutMs = (nextMidnightMs - System.currentTimeMillis()).coerceAtLeast(60_000L)
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notif_check)
@@ -129,6 +137,7 @@ object LockNotificationManager {
             .setSilent(true)
             .setShowWhen(false)
             .setAutoCancel(false)
+            .setTimeoutAfter(timeoutMs)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -226,6 +235,7 @@ object LockNotificationManager {
         page: Int,
         totalPages: Int,
         privacy: Boolean,
+        showSyncBtn: Boolean,
         todayStr: String,
         openAppPendingIntent: PendingIntent
     ): RemoteViews {
@@ -237,6 +247,15 @@ object LockNotificationManager {
             context.getString(R.string.notif_header_all_done_short, total)
         }
         rv.setTextViewText(R.id.tv_expanded_header, header)
+        if (showSyncBtn) {
+            rv.setViewVisibility(R.id.btn_notif_sync, View.VISIBLE)
+            rv.setOnClickPendingIntent(
+                R.id.btn_notif_sync,
+                actionPendingIntent(context, NotificationActionReceiver.ACTION_SYNC_NOW, todayStr, "sync", 205)
+            )
+        } else {
+            rv.setViewVisibility(R.id.btn_notif_sync, View.GONE)
+        }
         rv.setImageViewResource(
             R.id.btn_privacy,
             if (privacy) R.drawable.ic_eye_off else R.drawable.ic_eye

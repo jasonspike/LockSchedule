@@ -12,11 +12,13 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.spike.lockschedule.R
 import com.spike.lockschedule.data.LocalTask
 import com.spike.lockschedule.databinding.DialogAddTaskBinding
+import java.time.LocalDate
 import java.time.LocalTime
 import java.util.Locale
 
 class TaskBottomSheet(
     private val editingTask: LocalTask? = null,
+    private val targetDate: LocalDate = LocalDate.now(),
     private val onSave: (title: String, timeLabel: String, isDaily: Boolean, existingId: Long?) -> Unit,
     private val onDelete: ((Long) -> Unit)? = null,
     private val onPostponeTomorrow: ((Long) -> Unit)? = null
@@ -37,6 +39,13 @@ class TaskBottomSheet(
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        val today = LocalDate.now()
+        binding.chipRepeatOnce.text = if (targetDate == today) {
+            getString(R.string.repeat_once)
+        } else {
+            getString(R.string.repeat_only_date, targetDate.monthValue, targetDate.dayOfMonth)
+        }
+
         val task = editingTask
         if (task != null) {
             binding.tvSheetTitle.setText(R.string.edit_task_title)

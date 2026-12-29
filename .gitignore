@@ -6,5 +6,7 @@ app/build/
 local.properties
 dist/
 keystore/
+.lockschedule_cli_cache.db
+.lockschedule_cli_cache.db-journal
 .DS_Store
 Thumbs.db

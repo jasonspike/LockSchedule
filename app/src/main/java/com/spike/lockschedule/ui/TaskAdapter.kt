@@ -14,27 +14,30 @@ import com.spike.lockschedule.R
 import com.spike.lockschedule.data.ScheduleListRow
 import com.spike.lockschedule.data.TodayItem
 import com.spike.lockschedule.databinding.ItemCompletedHeaderBinding
+import com.spike.lockschedule.databinding.ItemDiaryCardBinding
 import com.spike.lockschedule.databinding.ItemScheduleBinding
 
 class TaskAdapter(
     private val onToggle: (TodayItem) -> Unit,
     private val onItemClick: (TodayItem) -> Unit,
-    private val onToggleCompletedSection: () -> Unit
+    private val onToggleCompletedSection: () -> Unit,
+    private val onDiaryClick: (ScheduleListRow.DiaryCardRow) -> Unit
 ) : ListAdapter<ScheduleListRow, RecyclerView.ViewHolder>(DIFF) {
 
     override fun getItemViewType(position: Int): Int {
         return when (getItem(position)) {
             is ScheduleListRow.TaskRow -> TYPE_TASK
             is ScheduleListRow.CompletedHeader -> TYPE_COMPLETED_HEADER
+            is ScheduleListRow.DiaryCardRow -> TYPE_DIARY_CARD
         }
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val inflater = LayoutInflater.from(parent.context)
-        return if (viewType == TYPE_COMPLETED_HEADER) {
-            HeaderViewHolder(ItemCompletedHeaderBinding.inflate(inflater, parent, false))
-        } else {
-            TaskViewHolder(ItemScheduleBinding.inflate(inflater, parent, false))
+        return when (viewType) {
+            TYPE_COMPLETED_HEADER -> HeaderViewHolder(ItemCompletedHeaderBinding.inflate(inflater, parent, false))
+            TYPE_DIARY_CARD -> DiaryViewHolder(ItemDiaryCardBinding.inflate(inflater, parent, false))
+            else -> TaskViewHolder(ItemScheduleBinding.inflate(inflater, parent, false))
         }
     }
 
@@ -42,6 +45,7 @@ class TaskAdapter(
         when (val row = getItem(position)) {
             is ScheduleListRow.TaskRow -> (holder as TaskViewHolder).bind(row.item, animateCheck = false)
             is ScheduleListRow.CompletedHeader -> (holder as HeaderViewHolder).bind(row)
+            is ScheduleListRow.DiaryCardRow -> (holder as DiaryViewHolder).bind(row)
         }
     }
 
@@ -90,6 +94,7 @@ class TaskAdapter(
             if (item.timeLabel.isNotEmpty()) metaParts.add(item.timeLabel)
             when {
                 item.isFromCalendar -> metaParts.add(ctx.getString(R.string.tag_calendar))
+                item.isHistoricalArchive -> metaParts.add(ctx.getString(R.string.tag_archived))
                 item.isDaily -> metaParts.add(ctx.getString(R.string.tag_daily))
             }
 
@@ -153,9 +158,45 @@ class TaskAdapter(
         }
     }
 
+    inner class DiaryViewHolder(private val binding: ItemDiaryCardBinding) :
+        RecyclerView.ViewHolder(binding.root) {
+
+        fun bind(row: ScheduleListRow.DiaryCardRow) {
+            val ctx = binding.root.context
+            binding.tvDiaryCardTitle.setText(
+                when {
+                    row.isToday -> R.string.diary_title_today
+                    row.isFuture -> R.string.diary_title_future
+                    else -> R.string.diary_title_other
+                }
+            )
+            if (row.note.userNote.isNotBlank()) {
+                binding.tvDiaryPreview.text = row.note.userNote
+                binding.tvDiaryPreview.setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
+            } else {
+                binding.tvDiaryPreview.setText(
+                    if (row.isFuture) R.string.diary_placeholder_future else R.string.diary_placeholder
+                )
+                binding.tvDiaryPreview.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
+            }
+
+            if (row.note.agentSummary.isNotBlank()) {
+                binding.layoutAgentPreview.visibility = View.VISIBLE
+                val name = row.note.agentName.ifBlank { "Agent" }
+                binding.tvAgentLabel.text = "✦ ${ctx.getString(R.string.diary_agent_title)} · $name"
+                binding.tvAgentPreview.text = row.note.agentSummary
+            } else {
+                binding.layoutAgentPreview.visibility = View.GONE
+            }
+
+            binding.cardDiary.setOnClickListener { onDiaryClick(row) }
+        }
+    }
+
     companion object {
         private const val TYPE_TASK = 0
         private const val TYPE_COMPLETED_HEADER = 1
+        private const val TYPE_DIARY_CARD = 2
         private const val PAYLOAD_COMPLETION = "completion"
 
         private val DIFF = object : DiffUtil.ItemCallback<ScheduleListRow>() {

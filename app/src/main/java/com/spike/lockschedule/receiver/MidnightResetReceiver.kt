@@ -14,7 +14,6 @@ class MidnightResetReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val repo = ScheduleRepository(context)
         repo.prefs.notifPage = 0
-        repo.pruneOldHistory()
         LockNotificationManager.refresh(context)
         scheduleNextMidnight(context)
     }

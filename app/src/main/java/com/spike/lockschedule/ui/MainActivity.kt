@@ -2,6 +2,7 @@ package com.spike.lockschedule.ui
 
 import android.Manifest
 import android.animation.ObjectAnimator
+import android.app.DatePickerDialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -22,6 +23,7 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.BaseTransientBottomBar
 import com.google.android.material.snackbar.Snackbar
 import com.spike.lockschedule.BuildConfig
@@ -35,11 +37,15 @@ import com.spike.lockschedule.databinding.ActivityMainBinding
 import com.spike.lockschedule.notification.LockNotificationManager
 import com.spike.lockschedule.notification.NotificationActionReceiver
 import com.spike.lockschedule.receiver.MidnightResetReceiver
+import com.spike.lockschedule.security.TokenStore
+import com.spike.lockschedule.sync.SyncEngine
+import com.spike.lockschedule.sync.SyncScheduler
 import com.spike.lockschedule.update.ReleaseInfo
 import com.spike.lockschedule.update.UpdateManager
 import java.io.File
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 class MainActivity : AppCompatActivity() {
 
@@ -52,20 +58,25 @@ class MainActivity : AppCompatActivity() {
     private var completedSectionExpanded = true
     private var hasSessionOrder = false
     private var leftAppInStop = false
-    private var lastDisplayedDate: LocalDate = LocalDate.now()
+    private var lastKnownToday: LocalDate = LocalDate.now()
+    private var selectedDate: LocalDate = LocalDate.now()
     private var lastProgressAllDone: Boolean? = null
 
-    private val deletedUndoBatch = mutableListOf<Pair<LocalTask, Boolean>>()
+    private val archivedUndoBatch = mutableListOf<LocalTask>()
     private var hasCheckedUpdateThisSession = false
+    private var hasAutoSyncedThisSession = false
+    private var isSyncRunning = false
     private var pendingInstallApkPath: String? = null
 
     private val dataChangedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            val today = LocalDate.now()
-            val dateChanged = today != lastDisplayedDate
+            val nowToday = LocalDate.now()
+            val dateChanged = nowToday != lastKnownToday
             if (dateChanged) {
-                lastDisplayedDate = today
-                setupHeader()
+                val wasViewingToday = selectedDate == lastKnownToday
+                lastKnownToday = nowToday
+                if (wasViewingToday) selectedDate = nowToday
+                setupDateHeader()
                 refreshUi(syncNotification = false, regroup = true)
             } else {
                 refreshUi(syncNotification = false, regroup = false)
@@ -75,10 +86,12 @@ class MainActivity : AppCompatActivity() {
 
     private val timeChangedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            val today = LocalDate.now()
-            if (today != lastDisplayedDate) {
-                lastDisplayedDate = today
-                setupHeader()
+            val nowToday = LocalDate.now()
+            if (nowToday != lastKnownToday) {
+                val wasViewingToday = selectedDate == lastKnownToday
+                lastKnownToday = nowToday
+                if (wasViewingToday) selectedDate = nowToday
+                setupDateHeader()
                 MidnightResetReceiver.scheduleNextMidnight(this@MainActivity)
                 refreshUi(syncNotification = true, regroup = true)
             }
@@ -122,22 +135,29 @@ class MainActivity : AppCompatActivity() {
         repo = ScheduleRepository(this)
         LockNotificationManager.ensureChannel(this)
         MidnightResetReceiver.scheduleNextMidnight(this)
+        SyncScheduler.updatePeriodicSchedule(this)
         UpdateManager.cleanupOldApks(this)
+
+        val nowToday = LocalDate.now()
+        lastKnownToday = nowToday
+        selectedDate = nowToday
 
         if (savedInstanceState != null) {
             activeSectionKeys = savedInstanceState.getStringArrayList(STATE_ACTIVE_KEYS) ?: arrayListOf()
             completedSectionKeys = savedInstanceState.getStringArrayList(STATE_COMPLETED_KEYS) ?: arrayListOf()
             completedSectionExpanded = savedInstanceState.getBoolean(STATE_COMPLETED_EXPANDED, true)
-            val savedDate = savedInstanceState.getString(STATE_LAST_DATE)
-            val parsed = savedDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-            if (parsed != null && parsed == LocalDate.now()) {
-                lastDisplayedDate = parsed
+            val savedSelected = savedInstanceState.getString(STATE_SELECTED_DATE)
+                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            val savedToday = savedInstanceState.getString(STATE_LAST_TODAY)
+                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            if (savedToday != null && savedToday == nowToday && savedSelected != null) {
+                selectedDate = savedSelected
                 hasSessionOrder = true
             }
         }
 
         applyInsets()
-        setupHeader()
+        setupDateHeader()
         setupRecyclerView()
         setupActions()
 
@@ -155,7 +175,8 @@ class MainActivity : AppCompatActivity() {
         outState.putStringArrayList(STATE_ACTIVE_KEYS, activeSectionKeys)
         outState.putStringArrayList(STATE_COMPLETED_KEYS, completedSectionKeys)
         outState.putBoolean(STATE_COMPLETED_EXPANDED, completedSectionExpanded)
-        outState.putString(STATE_LAST_DATE, lastDisplayedDate.toString())
+        outState.putString(STATE_SELECTED_DATE, selectedDate.toString())
+        outState.putString(STATE_LAST_TODAY, lastKnownToday.toString())
     }
 
     override fun onStart() {
@@ -181,11 +202,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        val today = LocalDate.now()
-        val dateChanged = today != lastDisplayedDate
+        val nowToday = LocalDate.now()
+        val dateChanged = nowToday != lastKnownToday
         if (dateChanged) {
-            lastDisplayedDate = today
-            setupHeader()
+            val wasViewingToday = selectedDate == lastKnownToday
+            lastKnownToday = nowToday
+            if (wasViewingToday) selectedDate = nowToday
+            setupDateHeader()
             MidnightResetReceiver.scheduleNextMidnight(this)
         }
         val shouldRegroup = !hasSessionOrder || leftAppInStop || dateChanged
@@ -196,9 +219,17 @@ class MainActivity : AppCompatActivity() {
         if (pendingPath != null && UpdateManager.canInstallPackages(this)) {
             pendingInstallApkPath = null
             launchApkInstaller(File(pendingPath))
-        } else if (!hasCheckedUpdateThisSession && UpdateManager.shouldAutoCheck(repo.prefs)) {
-            hasCheckedUpdateThisSession = true
-            checkForUpdates(manual = false)
+        } else {
+            if (!hasAutoSyncedThisSession && repo.prefs.syncEnabled &&
+                repo.prefs.syncIntervalMinutes != 0 && TokenStore.hasToken(this)
+            ) {
+                hasAutoSyncedThisSession = true
+                runSync(manual = false)
+            }
+            if (!hasCheckedUpdateThisSession && UpdateManager.shouldAutoCheck(repo.prefs)) {
+                hasCheckedUpdateThisSession = true
+                checkForUpdates(manual = false)
+            }
         }
     }
 
@@ -237,9 +268,8 @@ class MainActivity : AppCompatActivity() {
         return (layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0
     }
 
-    private fun setupHeader() {
-        val today = lastDisplayedDate
-        val weekText = when (today.dayOfWeek) {
+    private fun setupDateHeader() {
+        val weekText = when (selectedDate.dayOfWeek) {
             DayOfWeek.MONDAY -> "周一"
             DayOfWeek.TUESDAY -> "周二"
             DayOfWeek.WEDNESDAY -> "周三"
@@ -249,40 +279,92 @@ class MainActivity : AppCompatActivity() {
             DayOfWeek.SUNDAY -> "周日"
             else -> ""
         }
-        binding.tvDateTitle.text = "${today.monthValue}月${today.dayOfMonth}日"
+        val yearPrefix = if (selectedDate.year != lastKnownToday.year) "${selectedDate.year}年" else ""
+        binding.tvDateTitle.text = "${yearPrefix}${selectedDate.monthValue}月${selectedDate.dayOfMonth}日"
         binding.tvDateWeek.text = weekText
+
+        val diff = ChronoUnit.DAYS.between(lastKnownToday, selectedDate).toInt()
+        when (diff) {
+            0 -> {
+                binding.tvDateBadge.setText(R.string.date_badge_today)
+                binding.tvDateBadge.setTextColor(ContextCompat.getColor(this, R.color.accent))
+                binding.tvDateBadge.setBackgroundResource(R.drawable.bg_tag_daily)
+            }
+            -1 -> {
+                binding.tvDateBadge.setText(R.string.date_yesterday)
+                binding.tvDateBadge.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+                binding.tvDateBadge.setBackgroundResource(R.drawable.bg_tag_time)
+            }
+            1 -> {
+                binding.tvDateBadge.setText(R.string.date_tomorrow)
+                binding.tvDateBadge.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+                binding.tvDateBadge.setBackgroundResource(R.drawable.bg_tag_time)
+            }
+            else -> {
+                binding.tvDateBadge.text = if (diff < 0) {
+                    getString(R.string.date_days_ago, -diff)
+                } else {
+                    getString(R.string.date_days_later, diff)
+                }
+                binding.tvDateBadge.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+                binding.tvDateBadge.setBackgroundResource(R.drawable.bg_tag_time)
+            }
+        }
+    }
+
+    private fun switchDate(newDate: LocalDate) {
+        if (newDate == selectedDate) return
+        selectedDate = newDate
+        hasSessionOrder = false
+        setupDateHeader()
+        refreshUi(syncNotification = false, regroup = true)
     }
 
     private fun setupRecyclerView() {
         adapter = TaskAdapter(
             onToggle = { item ->
-                // Toggle in-place without changing session order
-                repo.toggleItem(item.key)
-                refreshUi(syncNotification = true, regroup = false)
+                if (selectedDate.isAfter(lastKnownToday)) {
+                    Snackbar.make(binding.root, R.string.msg_future_no_check, Snackbar.LENGTH_SHORT).show()
+                    return@TaskAdapter
+                }
+                repo.toggleItem(item, selectedDate)
+                refreshUi(syncNotification = selectedDate == lastKnownToday, regroup = false)
+                SyncScheduler.schedulePendingUpload(this)
             },
             onItemClick = { item ->
-                if (item.isFromCalendar || item.localTaskId == null) {
-                    repo.toggleItem(item.key)
-                    refreshUi(syncNotification = true, regroup = false)
+                if (item.isFromCalendar || item.localTaskId == null || item.isHistoricalArchive) {
+                    if (selectedDate.isAfter(lastKnownToday)) {
+                        Snackbar.make(binding.root, R.string.msg_future_no_check, Snackbar.LENGTH_SHORT).show()
+                    } else if (!item.isHistoricalArchive) {
+                        repo.toggleItem(item, selectedDate)
+                        refreshUi(syncNotification = selectedDate == lastKnownToday, regroup = false)
+                        SyncScheduler.schedulePendingUpload(this)
+                    }
                 } else {
                     val existing = repo.db.getTaskById(item.localTaskId) ?: return@TaskAdapter
                     TaskBottomSheet(
                         editingTask = existing,
+                        targetDate = selectedDate,
                         onSave = { title, timeLabel, isDaily, existingId ->
                             if (existingId != null) {
                                 repo.updateLocalTask(existingId, title, timeLabel, isDaily)
                             }
                             refreshUi(syncNotification = true, regroup = false)
+                            SyncScheduler.schedulePendingUpload(this)
                         },
                         onDelete = { id ->
-                            deleteWithUndo(id)
+                            confirmArchiveOrDelete(id)
                         },
                         onPostponeTomorrow = { id ->
-                            if (repo.postponeLocalTaskToTomorrow(id)) {
-                                val key = ScheduleDbHelper.localTaskKey(id)
-                                activeSectionKeys.remove(key)
-                                completedSectionKeys.remove(key)
+                            if (repo.postponeLocalTaskToNextDay(id, selectedDate)) {
+                                val task = repo.db.getTaskById(id)
+                                if (task != null) {
+                                    val key = ScheduleDbHelper.taskSyncKey(task.syncId)
+                                    activeSectionKeys.remove(key)
+                                    completedSectionKeys.remove(key)
+                                }
                                 refreshUi(syncNotification = true, regroup = false)
+                                SyncScheduler.schedulePendingUpload(this)
                                 Snackbar.make(binding.root, R.string.msg_postponed, Snackbar.LENGTH_SHORT).show()
                             }
                         }
@@ -292,6 +374,23 @@ class MainActivity : AppCompatActivity() {
             onToggleCompletedSection = {
                 completedSectionExpanded = !completedSectionExpanded
                 refreshUi(syncNotification = false, regroup = false)
+            },
+            onDiaryClick = { row ->
+                val date = selectedDate
+                DailyNoteBottomSheet(
+                    date = date,
+                    initialNote = row.note,
+                    onSaveNote = { text ->
+                        repo.saveUserNote(date, text)
+                        refreshUi(syncNotification = false, regroup = false)
+                        if (repo.prefs.syncNotesEnabled) {
+                            SyncScheduler.schedulePendingUpload(this)
+                        }
+                    },
+                    onMessage = { resId ->
+                        Snackbar.make(binding.root, resId, Snackbar.LENGTH_SHORT).show()
+                    }
+                ).show(supportFragmentManager, "daily_note")
             }
         )
 
@@ -316,7 +415,11 @@ class MainActivity : AppCompatActivity() {
                 val row = adapter.currentList.getOrNull(pos) ?: return 0
                 if (row !is ScheduleListRow.TaskRow) return 0
                 val item = row.item
-                return if (item.isFromCalendar || item.localTaskId == null) 0 else super.getSwipeDirs(recyclerView, viewHolder)
+                return if (item.isFromCalendar || item.localTaskId == null || item.isHistoricalArchive) {
+                    0
+                } else {
+                    super.getSwipeDirs(recyclerView, viewHolder)
+                }
             }
 
             override fun onMove(
@@ -329,13 +432,41 @@ class MainActivity : AppCompatActivity() {
                 val pos = viewHolder.bindingAdapterPosition
                 val row = adapter.currentList.getOrNull(pos) as? ScheduleListRow.TaskRow ?: return
                 val id = row.item.localTaskId ?: return
-                deleteWithUndo(id)
+                val task = repo.db.getTaskById(id) ?: return
+                if (task.isDaily) {
+                    // Restore visual position while user picks stop date
+                    adapter.notifyItemChanged(pos)
+                    confirmArchiveOrDelete(id)
+                } else {
+                    archiveWithUndo(task, selectedDate)
+                }
             }
         })
         touchHelper.attachToRecyclerView(binding.rvTasks)
     }
 
     private fun setupActions() {
+        binding.btnPrevDate.setOnClickListener { switchDate(selectedDate.minusDays(1)) }
+        binding.btnNextDate.setOnClickListener { switchDate(selectedDate.plusDays(1)) }
+        binding.tvDateBadge.setOnClickListener {
+            if (selectedDate != lastKnownToday) {
+                switchDate(lastKnownToday)
+            } else {
+                openDatePicker()
+            }
+        }
+        binding.layoutDateCenter.setOnClickListener { openDatePicker() }
+
+        binding.btnSync.setOnClickListener {
+            if (!repo.prefs.syncEnabled || !TokenStore.hasToken(this)) {
+                Snackbar.make(binding.root, R.string.sync_not_configured, Snackbar.LENGTH_SHORT)
+                    .setAction(R.string.action_go_settings) { openSyncSettings() }
+                    .show()
+            } else {
+                runSync(manual = true)
+            }
+        }
+
         binding.btnPrivacy.setOnClickListener {
             repo.prefs.privacyMode = !repo.prefs.privacyMode
             refreshUi(syncNotification = true, regroup = false)
@@ -356,9 +487,8 @@ class MainActivity : AppCompatActivity() {
                     LockNotificationManager.refresh(this)
                     Snackbar.make(binding.root, R.string.msg_refreshed, Snackbar.LENGTH_SHORT).show()
                 },
-                onCheckUpdateNow = {
-                    checkForUpdates(manual = true)
-                },
+                onOpenSyncSettings = { openSyncSettings() },
+                onCheckUpdateNow = { checkForUpdates(manual = true) },
                 onMessage = { resId ->
                     Snackbar.make(binding.root, resId, Snackbar.LENGTH_SHORT).show()
                 }
@@ -368,11 +498,17 @@ class MainActivity : AppCompatActivity() {
         binding.fabAdd.setOnClickListener {
             TaskBottomSheet(
                 editingTask = null,
+                targetDate = selectedDate,
                 onSave = { title, timeLabel, isDaily, _ ->
-                    val newId = repo.addLocalTask(title, timeLabel, isDaily)
-                    val newKey = ScheduleDbHelper.localTaskKey(newId)
-                    activeSectionKeys.add(0, newKey)
+                    val created = repo.addLocalTask(title, timeLabel, isDaily, selectedDate)
+                    if (created != null) {
+                        val key = ScheduleDbHelper.taskSyncKey(created.syncId)
+                        if (!activeSectionKeys.contains(key)) {
+                            activeSectionKeys.add(0, key)
+                        }
+                    }
                     refreshUi(syncNotification = true, regroup = false)
+                    SyncScheduler.schedulePendingUpload(this)
                 }
             ).show(supportFragmentManager, "add_task")
         }
@@ -393,41 +529,119 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun deleteWithUndo(localTaskId: Long) {
-        val result = repo.deleteLocalTask(localTaskId) ?: return
-        val key = ScheduleDbHelper.localTaskKey(localTaskId)
-        activeSectionKeys.remove(key)
-        completedSectionKeys.remove(key)
-        deletedUndoBatch.add(result)
+    private fun openDatePicker() {
+        DatePickerDialog(
+            this,
+            { _, year, monthZero, day ->
+                switchDate(LocalDate.of(year, monthZero + 1, day))
+            },
+            selectedDate.year,
+            selectedDate.monthValue - 1,
+            selectedDate.dayOfMonth
+        ).show()
+    }
+
+    private fun openSyncSettings() {
+        SyncSettingsBottomSheet { msg ->
+            Snackbar.make(binding.root, msg, Snackbar.LENGTH_SHORT).show()
+            refreshUi(syncNotification = true, regroup = true)
+        }.show(supportFragmentManager, "sync_settings")
+    }
+
+    private fun runSync(manual: Boolean) {
+        if (isSyncRunning) return
+        isSyncRunning = true
+        val spin = ObjectAnimator.ofFloat(binding.btnSync, "rotation", 0f, 360f).apply {
+            duration = 800L
+            repeatCount = ObjectAnimator.INFINITE
+            start()
+        }
+        if (manual) {
+            Snackbar.make(binding.root, R.string.sync_running, Snackbar.LENGTH_SHORT).show()
+        }
+        SyncEngine.syncAsync(this) { res ->
+            isSyncRunning = false
+            spin.cancel()
+            binding.btnSync.rotation = 0f
+            if (isFinishing || isDestroyed) return@syncAsync
+            if (res.success) {
+                if (res.pulledCount > 0) {
+                    refreshUi(syncNotification = true, regroup = true)
+                }
+                if (manual) {
+                    val msg = if (res.pulledCount == 0 && res.pushedCount == 0) {
+                        getString(R.string.sync_done_up_to_date)
+                    } else {
+                        getString(R.string.sync_done_summary, res.pulledCount, res.pushedCount)
+                    }
+                    Snackbar.make(binding.root, msg, Snackbar.LENGTH_SHORT).show()
+                }
+            } else if (manual) {
+                Snackbar.make(binding.root, getString(R.string.sync_failed, res.message), Snackbar.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun confirmArchiveOrDelete(localTaskId: Long) {
+        val task = repo.db.getTaskById(localTaskId) ?: return
+        if (!task.isDaily) {
+            archiveWithUndo(task, selectedDate)
+            return
+        }
+        val doneToday = repo.isTaskCompletedOnDate(task, selectedDate)
+        val options = arrayOf(
+            getString(R.string.stop_daily_today),
+            getString(R.string.stop_daily_tomorrow)
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.stop_daily_title)
+            .setItems(options) { _, which ->
+                val stopFrom = if (which == 0) selectedDate else selectedDate.plusDays(1)
+                archiveWithUndo(task, stopFrom, isStopDaily = true)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .apply {
+                if (doneToday) setMessage("今日已完成此项，建议从明天开始停止以保留今天记录。")
+            }
+            .show()
+    }
+
+    private fun archiveWithUndo(task: LocalTask, stopFromDate: LocalDate, isStopDaily: Boolean = false) {
+        val archived = repo.archiveLocalTask(task.id, stopFromDate) ?: return
+        val key = ScheduleDbHelper.taskSyncKey(archived.syncId)
+        if (!task.isDaily || stopFromDate <= selectedDate) {
+            activeSectionKeys.remove(key)
+            completedSectionKeys.remove(key)
+        }
+        archivedUndoBatch.add(archived)
 
         refreshUi(syncNotification = true, regroup = false)
+        SyncScheduler.schedulePendingUpload(this)
 
-        val message = if (deletedUndoBatch.size == 1) {
-            getString(R.string.msg_deleted, result.first.title)
-        } else {
-            getString(R.string.msg_deleted_count, deletedUndoBatch.size)
+        val message = when {
+            isStopDaily -> getString(R.string.msg_stopped_daily, archived.title)
+            archivedUndoBatch.size == 1 -> getString(R.string.msg_deleted, archived.title)
+            else -> getString(R.string.msg_deleted_count, archivedUndoBatch.size)
         }
 
         Snackbar.make(binding.root, message, Snackbar.LENGTH_LONG)
             .setAction(R.string.action_undo) {
-                val toRestore = deletedUndoBatch.toList()
-                deletedUndoBatch.clear()
-                for ((task, wasDone) in toRestore) {
-                    repo.restoreLocalTask(task, wasDone)
-                    val restoredKey = ScheduleDbHelper.localTaskKey(task.id)
-                    if (wasDone) {
-                        if (!completedSectionKeys.contains(restoredKey)) completedSectionKeys.add(restoredKey)
-                    } else {
-                        if (!activeSectionKeys.contains(restoredKey)) activeSectionKeys.add(0, restoredKey)
+                val toRestore = archivedUndoBatch.toList()
+                archivedUndoBatch.clear()
+                for (t in toRestore) {
+                    repo.restoreArchivedTask(t)
+                    val restoredKey = ScheduleDbHelper.taskSyncKey(t.syncId)
+                    if (!activeSectionKeys.contains(restoredKey) && !completedSectionKeys.contains(restoredKey)) {
+                        activeSectionKeys.add(0, restoredKey)
                     }
                 }
                 refreshUi(syncNotification = true, regroup = false)
+                SyncScheduler.schedulePendingUpload(this)
             }
             .addCallback(object : BaseTransientBottomBar.BaseCallback<Snackbar>() {
                 override fun onDismissed(transientBottomBar: Snackbar?, event: Int) {
-                    // Keep undo batch intact across consecutive swipes replacing the snackbar
                     if (event != DISMISS_EVENT_CONSECUTIVE && event != DISMISS_EVENT_ACTION) {
-                        deletedUndoBatch.clear()
+                        archivedUndoBatch.clear()
                     }
                 }
             })
@@ -435,8 +649,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshUi(syncNotification: Boolean, regroup: Boolean) {
-        val items = repo.loadTodayItems()
+        val items = repo.loadItemsForDate(selectedDate)
         val itemMap = items.associateBy { it.key }
+        val isToday = selectedDate == lastKnownToday
+        val isFuture = selectedDate.isAfter(lastKnownToday)
 
         if (regroup || !hasSessionOrder) {
             activeSectionKeys = ArrayList(items.filter { !it.isCompleted }.map { it.key })
@@ -476,44 +692,70 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Always append daily diary / Agent summary card cleanly at bottom
+        val note = repo.getDailyNote(selectedDate)
+        rows.add(ScheduleListRow.DiaryCardRow(note = note, isToday = isToday, isFuture = isFuture))
+
+        binding.layoutEmpty.visibility = View.GONE
+        binding.rvTasks.visibility = View.VISIBLE
         adapter.submitList(rows)
-        updateProgressCard(items)
+        updateProgressCard(items, isToday, isFuture)
         updateColorOsBanner()
 
         binding.btnPrivacy.setImageResource(
             if (repo.prefs.privacyMode) R.drawable.ic_eye_off else R.drawable.ic_eye
         )
 
+        // Lock screen ALWAYS reflects real today (never selectedDate!)
         if (syncNotification) {
             LockNotificationManager.refresh(this)
         }
     }
 
-    private fun updateProgressCard(items: List<TodayItem>) {
+    private fun updateProgressCard(items: List<TodayItem>, isToday: Boolean, isFuture: Boolean) {
         val total = items.size
         val done = items.count { it.isCompleted }
         val remaining = total - done
 
         if (total == 0) {
-            binding.tvProgressTitle.setText(R.string.progress_empty_title)
+            binding.tvProgressTitle.setText(
+                when {
+                    isToday -> R.string.progress_empty_title
+                    isFuture -> R.string.progress_future_title
+                    else -> R.string.progress_history_title
+                }
+            )
             binding.tvProgressCount.text = ""
-            binding.tvProgressSub.setText(R.string.progress_empty_sub)
+            binding.tvProgressSub.setText(
+                when {
+                    isToday -> R.string.progress_empty_sub
+                    isFuture -> R.string.progress_future_empty
+                    else -> R.string.progress_history_empty
+                }
+            )
             applyProgressBar(max = 100, targetProgress = 0, isAllDone = false)
-            binding.layoutEmpty.visibility = View.VISIBLE
-            binding.rvTasks.visibility = View.GONE
             return
         }
 
-        binding.layoutEmpty.visibility = View.GONE
-        binding.rvTasks.visibility = View.VISIBLE
-        binding.tvProgressCount.text = getString(R.string.progress_fraction, done, total)
+        if (isFuture) {
+            binding.tvProgressTitle.setText(R.string.progress_future_title)
+            binding.tvProgressCount.text = "$total"
+            binding.tvProgressCount.setTextColor(ContextCompat.getColor(this, R.color.accent))
+            binding.tvProgressSub.text = getString(R.string.progress_future_sub, total)
+            applyProgressBar(max = 100, targetProgress = 0, isAllDone = false)
+            return
+        }
 
+        binding.tvProgressCount.text = getString(R.string.progress_fraction, done, total)
         val isAllDone = remaining == 0
         binding.tvProgressCount.setTextColor(
             ContextCompat.getColor(this, if (isAllDone) R.color.done_green else R.color.accent)
         )
 
-        if (isAllDone) {
+        if (!isToday) {
+            binding.tvProgressTitle.setText(R.string.progress_history_title)
+            binding.tvProgressSub.text = getString(R.string.progress_history_sub, done, total)
+        } else if (isAllDone) {
             binding.tvProgressTitle.setText(R.string.progress_all_done_title)
             binding.tvProgressSub.text = getString(R.string.progress_all_done_sub, total)
         } else {
@@ -634,6 +876,7 @@ class MainActivity : AppCompatActivity() {
         private const val STATE_ACTIVE_KEYS = "state_active_keys"
         private const val STATE_COMPLETED_KEYS = "state_completed_keys"
         private const val STATE_COMPLETED_EXPANDED = "state_completed_expanded"
-        private const val STATE_LAST_DATE = "state_last_date"
+        private const val STATE_SELECTED_DATE = "state_selected_date"
+        private const val STATE_LAST_TODAY = "state_last_today"
     }
 }

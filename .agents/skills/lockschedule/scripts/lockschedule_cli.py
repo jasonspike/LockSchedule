@@ -255,10 +255,11 @@ def materialize(ops: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], d
                 "created_at": at,
                 "updated_at": at,
                 "deleted_at": None,
+                "sort_order": int(d.get("sort_order") or 0),
             }
         elif t == "task.patch" and task_id in tasks:
             tk = tasks[task_id]
-            for k in ("title", "time_label", "is_daily", "target_date", "start_date"):
+            for k in ("title", "time_label", "is_daily", "target_date", "start_date", "sort_order"):
                 if k in d:
                     tk[k] = d[k]
             tk["updated_at"] = at

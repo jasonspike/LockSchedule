@@ -204,4 +204,16 @@
     <string name="lock_perm_battery_off">电池优化：建议关闭（点击设置）</string>
     <string name="lock_perm_app_details">应用详情（开启锁屏显示 / 后台弹出 / 自启动）</string>
     <string name="lock_mode_saved">已切换锁屏展示模式</string>
+
+    <string name="sort_mode_manual">添加顺序</string>
+    <string name="sort_mode_time">按时间排序</string>
+    <string name="msg_switched_manual_sort">已切换为手动排序并保存顺序</string>
+    <string name="msg_switched_time_sort">已切换为按时间自动排序</string>
+    <string name="lock_opacity_label">卡片不透明度：%1$d%%</string>
+    <string name="lock_keep_alive_label">后台强守护（防划掉多任务后失效）</string>
+    <string name="lock_keep_alive_sub">开启后常驻极简静默通知，确保锁屏卡片随时秒出</string>
+    <string name="lock_diag_status">状态：权限%1$s · 服务%2$s · 浮窗%3$s</string>
+    <string name="tip_a11y_stopped_title">锁屏玻璃卡片未连接</string>
+    <string name="tip_a11y_stopped_body">检测到无障碍锁屏服务未运行，点击重新开启即可恢复锁屏秒显。建议在多任务界面给本应用加锁。</string>
+    <string name="tip_a11y_stopped_btn">开启无障碍服务</string>
 </resources>

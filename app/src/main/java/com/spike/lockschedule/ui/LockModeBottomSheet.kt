@@ -53,8 +53,11 @@ class LockModeBottomSheet(
         }
 
         binding.switchNotifFallback.isChecked = prefs.lockCardAllowNotifFallback
+        binding.switchKeepAliveGuard.isChecked = prefs.lockKeepAliveGuard
         binding.seekPosition.progress = (prefs.lockCardTopPercent - 18).coerceIn(0, 34)
+        binding.seekOpacity.progress = (prefs.lockCardOpacityPercent - 35).coerceIn(0, 57)
         updatePositionLabel(prefs.lockCardTopPercent)
+        updateOpacityLabel(prefs.lockCardOpacityPercent)
 
         binding.rgLockMode.setOnCheckedChangeListener { _, checkedId ->
             prefs.lockDisplayMode = when (checkedId) {
@@ -88,6 +91,23 @@ class LockModeBottomSheet(
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
         })
+
+        binding.seekOpacity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val pct = (35 + progress).coerceIn(35, 92)
+                prefs.lockCardOpacityPercent = pct
+                updateOpacityLabel(pct)
+                LockOverlayAccessibilityService.activeInstance?.refreshLayoutPosition()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+
+        binding.switchKeepAliveGuard.setOnCheckedChangeListener { _, checked ->
+            prefs.lockKeepAliveGuard = checked
+            LockScreenMonitorService.syncState(ctx)
+        }
 
         binding.btnPreviewGlass.setOnClickListener {
             val svc = LockOverlayAccessibilityService.activeInstance
@@ -131,12 +151,24 @@ class LockModeBottomSheet(
         binding.tvPositionLabel.text = getString(R.string.lock_position_label, pct)
     }
 
+    private fun updateOpacityLabel(pct: Int) {
+        binding.tvOpacityLabel.text = getString(R.string.lock_opacity_label, pct)
+    }
+
     private fun refreshPermissionStatus() {
         val ctx = requireContext()
-        val a11yOk = LockOverlayAccessibilityService.isRunning()
-        binding.btnPermA11y.setText(if (a11yOk) R.string.lock_perm_a11y_ok else R.string.lock_perm_a11y_off)
+        val permEnabled = LockOverlayAccessibilityService.isAccessibilityPermissionEnabled(ctx)
+        val svcRunning = LockOverlayAccessibilityService.isRunning()
+        val attached = LockOverlayAccessibilityService.isOverlayAttached()
+        binding.tvDiag3State.text = getString(
+            R.string.lock_diag_status,
+            if (permEnabled) "已开" else "未开",
+            if (svcRunning) "已连" else "未连",
+            if (attached) "已挂载" else "隐藏"
+        )
+        binding.btnPermA11y.setText(if (svcRunning) R.string.lock_perm_a11y_ok else R.string.lock_perm_a11y_off)
         binding.btnPermA11y.setTextColor(
-            ContextCompat.getColor(ctx, if (a11yOk) R.color.done_green else R.color.accent)
+            ContextCompat.getColor(ctx, if (svcRunning) R.color.done_green else R.color.accent)
         )
 
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager

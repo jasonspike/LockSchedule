@@ -74,6 +74,18 @@
             android:src="@drawable/ic_close_subtle" />
     </LinearLayout>
 
+    <!-- Thin Progress Line -->
+    <ProgressBar
+        android:id="@+id/pbGlassProgress"
+        style="@android:style/Widget.ProgressBar.Horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="2.5dp"
+        android:layout_marginTop="8dp"
+        android:max="100"
+        android:progress="0"
+        android:progressDrawable="@drawable/progress_pill_done"
+        android:visibility="gone" />
+
     <!-- Privacy Placeholder -->
     <TextView
         android:id="@+id/tvGlassPrivacy"
@@ -85,6 +97,19 @@
         android:text="@string/lock_card_privacy"
         android:textColor="#B8C2D4"
         android:textSize="13.5sp"
+        android:visibility="gone" />
+
+    <!-- Empty / All-Done Placeholder -->
+    <TextView
+        android:id="@+id/tvGlassAllDone"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:paddingVertical="14dp"
+        android:text="@string/lock_card_all_done"
+        android:textColor="#83E2C2"
+        android:textSize="14sp"
+        android:textStyle="bold"
         android:visibility="gone" />
 
     <!-- Scrollable Task List -->

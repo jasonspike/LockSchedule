@@ -3,6 +3,7 @@ package com.spike.lockschedule.lockscreen
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -11,6 +12,7 @@ import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.provider.Settings
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -33,33 +35,66 @@ class LockOverlayAccessibilityService : AccessibilityService() {
     private var suppressedByTransientUi = false
     private var isPreviewMode = false
     private val handler = Handler(Looper.getMainLooper())
-    private var receiverRegistered = false
+    private var systemReceiverRegistered = false
+    private var internalReceiverRegistered = false
+    private var pendingReconcileRunnable: Runnable? = null
+    private var previewTimeoutRunnable: Runnable? = null
+    private var watchdogRunning = false
 
-    private val screenReceiver = object : BroadcastReceiver() {
+    private val watchdogRunnable = object : Runnable {
+        override fun run() {
+            if (overlayView == null || isPreviewMode) {
+                watchdogRunning = false
+                return
+            }
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+            if (!pm.isInteractive || !km.isKeyguardLocked) {
+                dismissedForCurrentLock = false
+                suppressedByTransientUi = false
+                hideOverlay()
+                return
+            }
+            handler.postDelayed(this, WATCHDOG_INTERVAL_MS)
+        }
+    }
+
+    private val systemScreenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_ON -> {
                     suppressedByTransientUi = false
                     reconcile()
-                    handler.postDelayed({ reconcile() }, 150L)
+                    scheduleWakeRetries(intArrayOf(120, 320))
                 }
                 Intent.ACTION_SCREEN_OFF -> {
                     dismissedForCurrentLock = false
                     suppressedByTransientUi = false
-                    hideOverlay()
+                    hideOverlay(cancelPendingRetry = true)
                 }
                 Intent.ACTION_USER_PRESENT -> {
                     dismissedForCurrentLock = false
                     suppressedByTransientUi = false
-                    hideOverlay()
+                    hideOverlay(cancelPendingRetry = true)
                 }
-                NotificationActionReceiver.ACTION_DATA_CHANGED -> {
-                    if (overlayView != null && !isPreviewMode) {
-                        cardBinder?.bind(isPreview = false)
-                    } else {
-                        reconcile()
-                    }
+            }
+        }
+    }
+
+    private val internalDataReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != NotificationActionReceiver.ACTION_DATA_CHANGED) return
+            if (overlayView != null && !isPreviewMode) {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+                if (!pm.isInteractive || !km.isKeyguardLocked) {
+                    hideOverlay(cancelPendingRetry = true)
+                } else {
+                    cardBinder?.bind(isPreview = false)
+                    reconcile()
                 }
+            } else if (!isPreviewMode) {
+                reconcile()
             }
         }
     }
@@ -68,36 +103,79 @@ class LockOverlayAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         activeInstance = this
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        if (!receiverRegistered) {
-            val filter = IntentFilter().apply {
+
+        if (!systemReceiverRegistered) {
+            val sysFilter = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_USER_PRESENT)
-                addAction(NotificationActionReceiver.ACTION_DATA_CHANGED)
             }
-            ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-            receiverRegistered = true
+            ContextCompat.registerReceiver(
+                this,
+                systemScreenReceiver,
+                sysFilter,
+                ContextCompat.RECEIVER_EXPORTED
+            )
+            systemReceiverRegistered = true
         }
+
+        if (!internalReceiverRegistered) {
+            ContextCompat.registerReceiver(
+                this,
+                internalDataReceiver,
+                IntentFilter(NotificationActionReceiver.ACTION_DATA_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            internalReceiverRegistered = true
+        }
+
+        LockScreenMonitorService.syncState(this)
         LockNotificationManager.refresh(this)
         reconcile()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (isPreviewMode) return
+
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+
+        // Bi-directional check: immediately vanish on unlock or screen off regardless of broadcast timing
+        if (!pm.isInteractive || !km.isKeyguardLocked) {
+            dismissedForCurrentLock = false
+            suppressedByTransientUi = false
+            // Do NOT cancel wake retry when screen just turned on and Keyguard hasn't reported locked yet
+            hideOverlay(cancelPendingRetry = !pm.isInteractive)
+            return
+        }
+
         val pkg = event.packageName?.toString()?.lowercase().orEmpty()
         val cls = event.className?.toString()?.lowercase().orEmpty()
+
+        // Ignore our own overlay window events while still locked to avoid recursion
+        if (pkg == packageName.lowercase() && overlayView != null) {
+            return
+        }
+
         val combined = "$pkg $cls"
         val isSuppress = SUPPRESS_KEYWORDS.any { combined.contains(it) }
         if (isSuppress) {
             suppressedByTransientUi = true
-            if (!isPreviewMode) hideOverlay()
-        } else if (suppressedByTransientUi) {
-            val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-            if (km.isKeyguardLocked && pkg.contains("systemui")) {
+            hideOverlay(cancelPendingRetry = true)
+            return
+        }
+
+        if (suppressedByTransientUi) {
+            val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val inCall = audio.mode == AudioManager.MODE_RINGTONE ||
+                audio.mode == AudioManager.MODE_IN_CALL ||
+                audio.mode == AudioManager.MODE_IN_COMMUNICATION
+            if (!inCall && (pkg.contains("systemui") || pkg.contains("keyguard"))) {
                 suppressedByTransientUi = false
-                reconcile()
             }
         }
+        reconcile()
     }
 
     override fun onInterrupt() {
@@ -115,21 +193,24 @@ class LockOverlayAccessibilityService : AccessibilityService() {
     }
 
     fun showPreview(durationMs: Long = 5000L) {
-        handler.removeCallbacksAndMessages(null)
+        cancelPendingReconcile()
+        stopWatchdog()
+        previewTimeoutRunnable?.let { handler.removeCallbacks(it) }
         isPreviewMode = true
         showOrUpdateOverlay(preview = true)
-        handler.postDelayed({
+        val r = Runnable {
             isPreviewMode = false
             hideOverlay()
             reconcile()
-        }, durationMs)
+        }
+        previewTimeoutRunnable = r
+        handler.postDelayed(r, durationMs)
     }
 
     fun refreshLayoutPosition() {
         val view = overlayView ?: return
         val wm = windowManager ?: return
-        val lp = buildLayoutParams()
-        runCatching { wm.updateViewLayout(view, lp) }
+        runCatching { wm.updateViewLayout(view, buildLayoutParams()) }
         cardBinder?.bind(isPreview = isPreviewMode)
     }
 
@@ -148,6 +229,7 @@ class LockOverlayAccessibilityService : AccessibilityService() {
             audio.mode == AudioManager.MODE_IN_CALL ||
             audio.mode == AudioManager.MODE_IN_COMMUNICATION
 
+        // Strictly use isKeyguardLocked (NOT isDeviceLocked) so Face Unlock staying on lock screen still shows card
         val shouldCheckTasks = pm.isInteractive &&
             km.isKeyguardLocked &&
             !dismissedForCurrentLock &&
@@ -168,11 +250,13 @@ class LockOverlayAccessibilityService : AccessibilityService() {
         }
 
         showOrUpdateOverlay(preview = false)
+        startWatchdog()
     }
 
     private fun showOrUpdateOverlay(preview: Boolean) {
         val wm = windowManager ?: return
         if (overlayView != null) {
+            // Idempotent refresh without re-adding or re-animating
             cardBinder?.bind(isPreview = preview)
             runCatching { wm.updateViewLayout(overlayView, buildLayoutParams()) }
             return
@@ -185,6 +269,8 @@ class LockOverlayAccessibilityService : AccessibilityService() {
             onUserDismiss = {
                 if (isPreviewMode) {
                     isPreviewMode = false
+                    previewTimeoutRunnable?.let { handler.removeCallbacks(it) }
+                    previewTimeoutRunnable = null
                 } else {
                     dismissedForCurrentLock = true
                 }
@@ -207,7 +293,7 @@ class LockOverlayAccessibilityService : AccessibilityService() {
         binder.bind(isPreview = preview)
 
         view.alpha = 0f
-        view.translationY = -18f
+        view.translationY = -14f
         val added = runCatching {
             wm.addView(view, buildLayoutParams())
             true
@@ -216,18 +302,62 @@ class LockOverlayAccessibilityService : AccessibilityService() {
         if (added) {
             overlayView = view
             cardBinder = binder
-            view.animate().alpha(1f).translationY(0f).setDuration(180L).start()
+            view.animate().alpha(1f).translationY(0f).setDuration(170L).start()
         } else {
             binder.release()
         }
     }
 
-    private fun hideOverlay() {
+    private fun hideOverlay(cancelPendingRetry: Boolean = true) {
+        if (cancelPendingRetry) cancelPendingReconcile()
+        stopWatchdog()
         val view = overlayView ?: return
         cardBinder?.release()
         cardBinder = null
         overlayView = null
         runCatching { windowManager?.removeViewImmediate(view) }
+    }
+
+    private fun scheduleWakeRetries(delaysMs: IntArray) {
+        cancelPendingReconcile()
+        var idx = 0
+        val retry = object : Runnable {
+            override fun run() {
+                pendingReconcileRunnable = null
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                if (!pm.isInteractive || dismissedForCurrentLock) return
+                reconcile()
+                if (overlayView == null && idx < delaysMs.size) {
+                    val delay = delaysMs[idx].toLong()
+                    idx++
+                    pendingReconcileRunnable = this
+                    handler.postDelayed(this, delay)
+                }
+            }
+        }
+        if (delaysMs.isNotEmpty()) {
+            val first = delaysMs[idx].toLong()
+            idx++
+            pendingReconcileRunnable = retry
+            handler.postDelayed(retry, first)
+        }
+    }
+
+    private fun cancelPendingReconcile() {
+        pendingReconcileRunnable?.let { handler.removeCallbacks(it) }
+        pendingReconcileRunnable = null
+    }
+
+    private fun startWatchdog() {
+        if (watchdogRunning || isPreviewMode) return
+        watchdogRunning = true
+        handler.postDelayed(watchdogRunnable, WATCHDOG_INTERVAL_MS)
+    }
+
+    private fun stopWatchdog() {
+        if (!watchdogRunning) return
+        watchdogRunning = false
+        handler.removeCallbacks(watchdogRunnable)
     }
 
     private fun buildLayoutParams(): WindowManager.LayoutParams {
@@ -254,19 +384,40 @@ class LockOverlayAccessibilityService : AccessibilityService() {
     private fun teardown() {
         activeInstance = null
         handler.removeCallbacksAndMessages(null)
+        pendingReconcileRunnable = null
+        previewTimeoutRunnable = null
+        watchdogRunning = false
         hideOverlay()
-        if (receiverRegistered) {
-            runCatching { unregisterReceiver(screenReceiver) }
-            receiverRegistered = false
+        if (systemReceiverRegistered) {
+            runCatching { unregisterReceiver(systemScreenReceiver) }
+            systemReceiverRegistered = false
         }
+        if (internalReceiverRegistered) {
+            runCatching { unregisterReceiver(internalDataReceiver) }
+            internalReceiverRegistered = false
+        }
+        LockScreenMonitorService.syncState(this)
     }
 
     companion object {
+        private const val WATCHDOG_INTERVAL_MS = 350L
+
         @Volatile
         var activeInstance: LockOverlayAccessibilityService? = null
             private set
 
         fun isRunning(): Boolean = activeInstance != null
+
+        fun isOverlayAttached(): Boolean = activeInstance?.overlayView != null
+
+        fun isAccessibilityPermissionEnabled(context: Context): Boolean {
+            val expected = ComponentName(context, LockOverlayAccessibilityService::class.java).flattenToString()
+            val enabled = Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ).orEmpty()
+            return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
+        }
 
         private val SUPPRESS_KEYWORDS = listOf(
             "incallui",

@@ -1,6 +1,7 @@
 package com.spike.lockschedule.lockscreen
 
 import android.app.KeyguardManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -23,11 +24,22 @@ class LockScreenMonitorService : Service() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != Intent.ACTION_SCREEN_ON) return
+            if (!shouldRun(this@LockScreenMonitorService)) {
+                stopSelf()
+                return
+            }
             val prefs = PrefsStore(this@LockScreenMonitorService)
+
+            if (prefs.lockDisplayMode == PrefsStore.MODE_ACCESSIBILITY_OVERLAY) {
+                LockOverlayAccessibilityService.activeInstance?.reconcile()
+                return
+            }
+
             if (prefs.lockDisplayMode != PrefsStore.MODE_LOCK_ACTIVITY) {
                 stopSelf()
                 return
             }
+
             val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
             if (!km.isKeyguardLocked) return
 
@@ -61,7 +73,7 @@ class LockScreenMonitorService : Service() {
             .setSmallIcon(R.drawable.ic_notif_check)
             .setContentTitle(getString(R.string.lock_monitor_notif_title))
             .setContentText(getString(R.string.lock_monitor_notif_sub))
-            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setSilent(true)
             .setOngoing(true)
@@ -73,13 +85,17 @@ class LockScreenMonitorService : Service() {
                 this,
                 screenReceiver,
                 IntentFilter(Intent.ACTION_SCREEN_ON),
-                ContextCompat.RECEIVER_NOT_EXPORTED
+                ContextCompat.RECEIVER_EXPORTED
             )
             receiverRegistered = true
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!shouldRun(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         return START_STICKY
     }
 
@@ -99,24 +115,31 @@ class LockScreenMonitorService : Service() {
         val ch = NotificationChannel(
             MONITOR_CHANNEL_ID,
             getString(R.string.lock_monitor_channel_name),
-            NotificationManager.IMPORTANCE_MIN
+            NotificationManager.IMPORTANCE_LOW
         ).apply {
             setShowBadge(false)
             enableVibration(false)
             setSound(null, null)
-            lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET
+            lockscreenVisibility = Notification.VISIBILITY_SECRET
         }
         nm.createNotificationChannel(ch)
     }
 
     companion object {
-        private const val MONITOR_CHANNEL_ID = "lock_monitor_v1"
-        private const val MONITOR_NOTIF_ID = 2009
+        private const val MONITOR_CHANNEL_ID = "lock_monitor_v2"
+        private const val MONITOR_NOTIF_ID = 2010
+
+        fun shouldRun(context: Context): Boolean {
+            val prefs = PrefsStore(context)
+            return prefs.lockDisplayMode == PrefsStore.MODE_LOCK_ACTIVITY ||
+                (prefs.lockDisplayMode == PrefsStore.MODE_ACCESSIBILITY_OVERLAY &&
+                    prefs.lockKeepAliveGuard &&
+                    LockOverlayAccessibilityService.isRunning())
+        }
 
         fun syncState(context: Context) {
-            val prefs = PrefsStore(context)
             val intent = Intent(context, LockScreenMonitorService::class.java)
-            if (prefs.lockDisplayMode == PrefsStore.MODE_LOCK_ACTIVITY) {
+            if (shouldRun(context)) {
                 runCatching { ContextCompat.startForegroundService(context, intent) }
             } else {
                 runCatching { context.stopService(intent) }

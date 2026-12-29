@@ -105,6 +105,19 @@ class TaskBottomSheet(
             updateTimeChip()
         }
 
+        binding.chipPreset09.setOnClickListener {
+            selectedTime = "09:00"
+            updateTimeChip()
+        }
+        binding.chipPreset14.setOnClickListener {
+            selectedTime = "14:00"
+            updateTimeChip()
+        }
+        binding.chipPreset20.setOnClickListener {
+            selectedTime = "20:00"
+            updateTimeChip()
+        }
+
         binding.etTitle.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
                 submit()

@@ -35,7 +35,8 @@ class ScheduleRepository(context: Context) {
                     timeLabel = task.timeLabel,
                     isDaily = task.isDaily,
                     isFromCalendar = false,
-                    isCompleted = comp?.done == true
+                    isCompleted = comp?.done == true,
+                    sortOrder = task.sortOrder
                 )
             )
             includedKeys.add(key)
@@ -88,14 +89,26 @@ class ScheduleRepository(context: Context) {
             }
         }
 
-        return combined.sortedWith(
+        val comparator = if (prefs.taskSortMode == PrefsStore.SORT_BY_TIME) {
             compareBy<TodayItem> { it.isCompleted }
                 .thenBy { timeSortRank(it.timeLabel) }
                 .thenBy { it.timeLabel }
                 .thenBy { it.isFromCalendar }
-                .thenBy { it.localTaskId ?: Long.MAX_VALUE }
+                .thenBy { it.sortOrder }
+                .thenBy { it.syncId ?: it.key }
                 .thenBy { it.title }
-        )
+        } else {
+            compareBy<TodayItem> { it.isCompleted }
+                .thenBy { it.isFromCalendar }
+                .thenBy { it.sortOrder }
+                .thenBy { it.syncId ?: it.key }
+                .thenBy { it.title }
+        }
+        return combined.sortedWith(comparator)
+    }
+
+    fun saveManualOrder(orderedSyncIds: List<String>) {
+        db.updateTaskSortOrders(orderedSyncIds)
     }
 
     fun toggleItem(item: TodayItem, date: LocalDate = LocalDate.now()): Boolean {

@@ -19,7 +19,7 @@
         android:minHeight="60dp"
         android:orientation="horizontal"
         android:paddingStart="2dp"
-        android:paddingEnd="16dp">
+        android:paddingEnd="8dp">
 
         <FrameLayout
             android:id="@+id/flCheckHit"
@@ -69,5 +69,14 @@
                 android:textSize="12sp"
                 android:visibility="gone" />
         </LinearLayout>
+
+        <ImageView
+            android:id="@+id/ivDragHandle"
+            android:layout_width="32dp"
+            android:layout_height="48dp"
+            android:contentDescription="@null"
+            android:padding="7dp"
+            android:src="@drawable/ic_drag_handle"
+            android:visibility="gone" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

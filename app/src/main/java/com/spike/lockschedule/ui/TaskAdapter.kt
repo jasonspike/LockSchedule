@@ -1,14 +1,15 @@
 package com.spike.lockschedule.ui
 
+import android.annotation.SuppressLint
 import android.graphics.Paint
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.OvershootInterpolator
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
-import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.spike.lockschedule.R
 import com.spike.lockschedule.data.ScheduleListRow
@@ -16,16 +17,125 @@ import com.spike.lockschedule.data.TodayItem
 import com.spike.lockschedule.databinding.ItemCompletedHeaderBinding
 import com.spike.lockschedule.databinding.ItemDiaryCardBinding
 import com.spike.lockschedule.databinding.ItemScheduleBinding
+import java.util.Collections
 
 class TaskAdapter(
     private val onToggle: (TodayItem) -> Unit,
     private val onItemClick: (TodayItem) -> Unit,
     private val onToggleCompletedSection: () -> Unit,
-    private val onDiaryClick: (ScheduleListRow.DiaryCardRow) -> Unit
-) : ListAdapter<ScheduleListRow, RecyclerView.ViewHolder>(DIFF) {
+    private val onDiaryClick: (ScheduleListRow.DiaryCardRow) -> Unit,
+    private val onStartDrag: (RecyclerView.ViewHolder) -> Unit
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+
+    private val rows = mutableListOf<ScheduleListRow>()
+    private var isDragging = false
+    private var pendingRows: List<ScheduleListRow>? = null
+
+    val currentList: List<ScheduleListRow>
+        get() = rows
+
+    override fun getItemCount(): Int = rows.size
+
+    fun getItemAt(position: Int): ScheduleListRow? = rows.getOrNull(position)
+
+    fun submitList(newRows: List<ScheduleListRow>) {
+        if (isDragging) {
+            pendingRows = newRows
+            return
+        }
+        val oldCopy = rows.toList()
+        val diffResult = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = oldCopy.size
+            override fun getNewListSize(): Int = newRows.size
+
+            override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                return oldCopy[oldItemPosition].rowId == newRows[newItemPosition].rowId
+            }
+
+            override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                return oldCopy[oldItemPosition] == newRows[newItemPosition]
+            }
+
+            override fun getChangePayload(oldItemPosition: Int, newItemPosition: Int): Any? {
+                val o = oldCopy[oldItemPosition]
+                val n = newRows[newItemPosition]
+                if (o is ScheduleListRow.TaskRow && n is ScheduleListRow.TaskRow) {
+                    val oi = o.item
+                    val ni = n.item
+                    if (oi.isCompleted != ni.isCompleted &&
+                        oi.title == ni.title &&
+                        oi.timeLabel == ni.timeLabel &&
+                        oi.isDaily == ni.isDaily &&
+                        oi.isFromCalendar == ni.isFromCalendar &&
+                        oi.isHistoricalArchive == ni.isHistoricalArchive
+                    ) {
+                        return PAYLOAD_COMPLETION
+                    }
+                }
+                return null
+            }
+        })
+        rows.clear()
+        rows.addAll(newRows)
+        diffResult.dispatchUpdatesTo(this)
+    }
+
+    fun beginDrag() {
+        isDragging = true
+    }
+
+    fun moveRow(fromPos: Int, toPos: Int): Boolean {
+        if (fromPos !in rows.indices || toPos !in rows.indices || fromPos == toPos) return false
+        val moved = rows.removeAt(fromPos)
+        rows.add(toPos, moved)
+        notifyItemMoved(fromPos, toPos)
+        return true
+    }
+
+    fun getCurrentActiveSectionKeys(): List<String> {
+        val result = mutableListOf<String>()
+        for (row in rows) {
+            if (row is ScheduleListRow.CompletedHeader || row is ScheduleListRow.DiaryCardRow) break
+            if (row is ScheduleListRow.TaskRow) {
+                result.add(row.item.key)
+            }
+        }
+        return result
+    }
+
+    fun getCurrentActiveLocalSyncIds(): List<String> {
+        val result = mutableListOf<String>()
+        for (row in rows) {
+            if (row is ScheduleListRow.CompletedHeader || row is ScheduleListRow.DiaryCardRow) break
+            if (row is ScheduleListRow.TaskRow) {
+                val syncId = row.item.syncId
+                if (!row.item.isFromCalendar && !row.item.isHistoricalArchive && !syncId.isNullOrBlank()) {
+                    result.add(syncId)
+                }
+            }
+        }
+        return result
+    }
+
+    fun endDrag() {
+        isDragging = false
+        val deferred = pendingRows
+        pendingRows = null
+        if (deferred != null) {
+            submitList(deferred)
+        }
+    }
+
+    fun isDraggableTaskRow(position: Int): Boolean {
+        val row = rows.getOrNull(position) as? ScheduleListRow.TaskRow ?: return false
+        val headerIdx = rows.indexOfFirst { it is ScheduleListRow.CompletedHeader }
+        if (headerIdx != -1 && position >= headerIdx) return false
+        val item = row.item
+        return !item.isCompleted && !item.isFromCalendar && !item.isHistoricalArchive && !item.syncId.isNullOrBlank()
+    }
 
     override fun getItemViewType(position: Int): Int {
-        return when (getItem(position)) {
+        return when (rows[position]) {
             is ScheduleListRow.TaskRow -> TYPE_TASK
             is ScheduleListRow.CompletedHeader -> TYPE_COMPLETED_HEADER
             is ScheduleListRow.DiaryCardRow -> TYPE_DIARY_CARD
@@ -42,8 +152,12 @@ class TaskAdapter(
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-        when (val row = getItem(position)) {
-            is ScheduleListRow.TaskRow -> (holder as TaskViewHolder).bind(row.item, animateCheck = false)
+        when (val row = rows[position]) {
+            is ScheduleListRow.TaskRow -> (holder as TaskViewHolder).bind(
+                row.item,
+                animateCheck = false,
+                showDragHandle = isDraggableTaskRow(position)
+            )
             is ScheduleListRow.CompletedHeader -> (holder as HeaderViewHolder).bind(row)
             is ScheduleListRow.DiaryCardRow -> (holder as DiaryViewHolder).bind(row)
         }
@@ -54,10 +168,11 @@ class TaskAdapter(
         position: Int,
         payloads: MutableList<Any>
     ) {
-        if (payloads.isNotEmpty() && holder is TaskViewHolder && getItem(position) is ScheduleListRow.TaskRow) {
-            val item = (getItem(position) as ScheduleListRow.TaskRow).item
+        if (payloads.isNotEmpty() && holder is TaskViewHolder && rows.getOrNull(position) is ScheduleListRow.TaskRow) {
+            val item = (rows[position] as ScheduleListRow.TaskRow).item
             if (payloads.contains(PAYLOAD_COMPLETION)) {
                 holder.applyCompletionStyle(item, animateCheck = true)
+                holder.updateDragHandle(isDraggableTaskRow(position))
                 return
             }
         }
@@ -81,9 +196,9 @@ class TaskAdapter(
     inner class TaskViewHolder(private val binding: ItemScheduleBinding) :
         RecyclerView.ViewHolder(binding.root) {
 
-        fun bind(item: TodayItem, animateCheck: Boolean) {
+        @SuppressLint("ClickableViewAccessibility")
+        fun bind(item: TodayItem, animateCheck: Boolean, showDragHandle: Boolean) {
             val ctx = binding.root.context
-            // Prevent recycled ripple from bleeding onto a different row
             binding.flCheckHit.jumpDrawablesToCurrentState()
             binding.cardRoot.jumpDrawablesToCurrentState()
 
@@ -106,11 +221,29 @@ class TaskAdapter(
                 binding.tvMeta.text = ""
             }
 
+            updateDragHandle(showDragHandle)
+
             binding.flCheckHit.setOnClickListener { view ->
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 onToggle(item)
             }
             binding.root.setOnClickListener { onItemClick(item) }
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        fun updateDragHandle(showDragHandle: Boolean) {
+            if (showDragHandle) {
+                binding.ivDragHandle.visibility = View.VISIBLE
+                binding.ivDragHandle.setOnTouchListener { _, event ->
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                        onStartDrag(this)
+                    }
+                    false
+                }
+            } else {
+                binding.ivDragHandle.visibility = View.GONE
+                binding.ivDragHandle.setOnTouchListener(null)
+            }
         }
 
         fun applyCompletionStyle(item: TodayItem, animateCheck: Boolean) {
@@ -198,31 +331,5 @@ class TaskAdapter(
         private const val TYPE_COMPLETED_HEADER = 1
         private const val TYPE_DIARY_CARD = 2
         private const val PAYLOAD_COMPLETION = "completion"
-
-        private val DIFF = object : DiffUtil.ItemCallback<ScheduleListRow>() {
-            override fun areItemsTheSame(oldItem: ScheduleListRow, newItem: ScheduleListRow): Boolean {
-                return oldItem.rowId == newItem.rowId
-            }
-
-            override fun areContentsTheSame(oldItem: ScheduleListRow, newItem: ScheduleListRow): Boolean {
-                return oldItem == newItem
-            }
-
-            override fun getChangePayload(oldItem: ScheduleListRow, newItem: ScheduleListRow): Any? {
-                if (oldItem is ScheduleListRow.TaskRow && newItem is ScheduleListRow.TaskRow) {
-                    val o = oldItem.item
-                    val n = newItem.item
-                    if (o.isCompleted != n.isCompleted &&
-                        o.title == n.title &&
-                        o.timeLabel == n.timeLabel &&
-                        o.isDaily == n.isDaily &&
-                        o.isFromCalendar == n.isFromCalendar
-                    ) {
-                        return PAYLOAD_COMPLETION
-                    }
-                }
-                return null
-            }
-        }
     }
 }

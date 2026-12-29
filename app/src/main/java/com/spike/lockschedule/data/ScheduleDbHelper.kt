@@ -38,7 +38,8 @@ class ScheduleDbHelper(context: Context) :
                 end_date_exclusive TEXT,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL DEFAULT 0,
-                deleted_at INTEGER
+                deleted_at INTEGER,
+                sort_order INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -67,6 +68,31 @@ class ScheduleDbHelper(context: Context) :
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             migrateV1ToV2(db)
+        }
+        if (oldVersion < 3) {
+            migrateV2ToV3(db)
+        }
+    }
+
+    private fun migrateV2ToV3(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE $TABLE_TASKS ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
+        val ids = mutableListOf<Long>()
+        db.query(
+            TABLE_TASKS,
+            arrayOf("id"),
+            null,
+            null,
+            null,
+            null,
+            "created_at ASC, id ASC"
+        ).use { c ->
+            while (c.moveToNext()) ids.add(c.getLong(0))
+        }
+        ids.forEachIndexed { idx, id ->
+            db.execSQL(
+                "UPDATE $TABLE_TASKS SET sort_order = ? WHERE id = ?",
+                arrayOf<Any>((idx + 1L) * 1000L, id)
+            )
         }
     }
 
@@ -212,7 +238,7 @@ class ScheduleDbHelper(context: Context) :
             arrayOf(dateStr, dateStr, dateStr),
             null,
             null,
-            "created_at ASC"
+            "sort_order ASC, created_at ASC, id ASC"
         ).use { c ->
             while (c.moveToNext()) {
                 result.add(readTask(c))
@@ -230,7 +256,7 @@ class ScheduleDbHelper(context: Context) :
             null,
             null,
             null,
-            "created_at ASC"
+            "sort_order ASC, created_at ASC, id ASC"
         ).use { c ->
             while (c.moveToNext()) {
                 result.add(readTask(c))
@@ -277,11 +303,13 @@ class ScheduleDbHelper(context: Context) :
         createdAt: Long = System.currentTimeMillis(),
         enqueueSync: Boolean = true,
         syncId: String = UUID.randomUUID().toString(),
-        startDate: String = targetDate
+        startDate: String = targetDate,
+        sortOrder: Long? = null
     ): Long {
         val db = writableDatabase
         db.beginTransaction()
         try {
+            val resolvedOrder = sortOrder ?: (getMaxSortOrder(db) + 1000L)
             val cv = ContentValues().apply {
                 put("sync_id", syncId)
                 put("title", title.trim())
@@ -291,6 +319,7 @@ class ScheduleDbHelper(context: Context) :
                 put("start_date", startDate)
                 put("created_at", createdAt)
                 put("updated_at", createdAt)
+                put("sort_order", resolvedOrder)
             }
             val rowId = db.insert(TABLE_TASKS, null, cv)
             if (enqueueSync && rowId > 0L) {
@@ -307,12 +336,78 @@ class ScheduleDbHelper(context: Context) :
                         put("is_daily", isDaily)
                         put("target_date", targetDate)
                         put("start_date", startDate)
+                        put("sort_order", resolvedOrder)
                     }
                 )
                 enqueueOutbox(db, op)
             }
             db.setTransactionSuccessful()
             return rowId
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun getMaxSortOrder(db: SQLiteDatabase): Long {
+        db.rawQuery("SELECT MAX(sort_order) FROM $TABLE_TASKS", null).use { c ->
+            return if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
+        }
+    }
+
+    fun updateTaskSortOrders(orderedSyncIds: List<String>) {
+        if (orderedSyncIds.isEmpty()) return
+        val db = writableDatabase
+        val now = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            val currentOrders = mutableMapOf<String, Long>()
+            for (syncId in orderedSyncIds) {
+                db.query(
+                    TABLE_TASKS,
+                    arrayOf("sort_order"),
+                    "sync_id = ?",
+                    arrayOf(syncId),
+                    null,
+                    null,
+                    null
+                ).use { if (it.moveToFirst()) currentOrders[syncId] = it.getLong(0) }
+            }
+            val existingIds = orderedSyncIds.filter { currentOrders.containsKey(it) }
+            if (existingIds.isEmpty()) return
+
+            // Reuse existing slot values of participating tasks to avoid colliding with completed/other-date tasks
+            val slotValues = existingIds.map { currentOrders[it] ?: 0L }.sorted().toMutableList()
+            for (i in 1 until slotValues.size) {
+                if (slotValues[i] <= slotValues[i - 1]) {
+                    slotValues[i] = slotValues[i - 1] + 100L
+                }
+            }
+
+            existingIds.forEachIndexed { idx, syncId ->
+                val newOrder = slotValues[idx]
+                val oldOrder = currentOrders[syncId]
+                if (oldOrder != newOrder) {
+                    val cv = ContentValues().apply {
+                        put("sort_order", newOrder)
+                        put("updated_at", now)
+                    }
+                    db.update(TABLE_TASKS, cv, "sync_id = ?", arrayOf(syncId))
+                    enqueueOutbox(
+                        db,
+                        SyncOperation(
+                            opId = SyncOperation.newOpId(),
+                            actor = SyncOperation.ACTOR_PHONE,
+                            type = SyncOperation.TYPE_TASK_PATCH,
+                            at = now,
+                            taskId = syncId,
+                            data = JSONObject().apply {
+                                put("sort_order", newOrder)
+                            }
+                        )
+                    )
+                }
+            }
+            db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
@@ -685,6 +780,7 @@ class ScheduleDbHelper(context: Context) :
                             put("is_daily", task.isDaily)
                             put("target_date", task.targetDate)
                             put("start_date", task.startDate)
+                            put("sort_order", task.sortOrder)
                         }
                     )
                     enqueueOutbox(db, createOp)
@@ -844,6 +940,7 @@ class ScheduleDbHelper(context: Context) :
         }
         val isDaily = d.optBoolean("is_daily", false)
         val startDate = d.optString("start_date", targetDate).ifBlank { targetDate }
+        val sortOrder = if (d.has("sort_order")) d.optLong("sort_order", 0L) else (getMaxSortOrder(db) + 1000L)
         val cv = ContentValues().apply {
             put("sync_id", syncId)
             put("title", title)
@@ -853,6 +950,7 @@ class ScheduleDbHelper(context: Context) :
             put("start_date", startDate)
             put("created_at", op.at)
             put("updated_at", op.at)
+            put("sort_order", sortOrder)
         }
         db.insertWithOnConflict(TABLE_TASKS, null, cv, SQLiteDatabase.CONFLICT_IGNORE)
     }
@@ -866,6 +964,7 @@ class ScheduleDbHelper(context: Context) :
             if (d.has("is_daily")) put("is_daily", if (d.optBoolean("is_daily")) 1 else 0)
             if (d.has("target_date")) put("target_date", d.optString("target_date"))
             if (d.has("start_date")) put("start_date", d.optString("start_date"))
+            if (d.has("sort_order")) put("sort_order", d.optLong("sort_order"))
             put("updated_at", op.at)
         }
         db.update(TABLE_TASKS, cv, "sync_id = ?", arrayOf(syncId))
@@ -997,13 +1096,14 @@ class ScheduleDbHelper(context: Context) :
             endDateExclusive = if (c.isNull(7)) null else c.getString(7),
             createdAt = c.getLong(8),
             updatedAt = c.getLong(9),
-            deletedAt = if (c.isNull(10)) null else c.getLong(10)
+            deletedAt = if (c.isNull(10)) null else c.getLong(10),
+            sortOrder = c.getLong(11)
         )
     }
 
     companion object {
         private const val DB_NAME = "lock_schedule.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
         private const val TABLE_TASKS = "tasks"
         private const val TABLE_COMPLETIONS = "task_completions"
         private const val TABLE_NOTES = "daily_notes"
@@ -1014,7 +1114,7 @@ class ScheduleDbHelper(context: Context) :
         private val TASK_COLUMNS = arrayOf(
             "id", "sync_id", "title", "time_label", "is_daily",
             "target_date", "start_date", "end_date_exclusive",
-            "created_at", "updated_at", "deleted_at"
+            "created_at", "updated_at", "deleted_at", "sort_order"
         )
 
         fun taskSyncKey(syncId: String): String = "$TASK_KEY_PREFIX$syncId"

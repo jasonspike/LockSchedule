@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.HapticFeedbackConstants
@@ -13,6 +14,7 @@ import android.view.View
 import android.view.animation.OvershootInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import com.spike.lockschedule.R
@@ -39,7 +41,9 @@ class LockCardBinder(
     private val btnSync: ImageView = rootView.findViewById(R.id.btnGlassSync)
     private val btnPrivacy: ImageView = rootView.findViewById(R.id.btnGlassPrivacy)
     private val btnClose: ImageView = rootView.findViewById(R.id.btnGlassClose)
+    private val pbProgress: ProgressBar = rootView.findViewById(R.id.pbGlassProgress)
     private val tvPrivacy: TextView = rootView.findViewById(R.id.tvGlassPrivacy)
+    private val tvAllDone: TextView = rootView.findViewById(R.id.tvGlassAllDone)
     private val scrollView: ScrollView = rootView.findViewById(R.id.scrollGlassTasks)
     private val rowsContainer: LinearLayout = rootView.findViewById(R.id.containerGlassRows)
 
@@ -67,10 +71,20 @@ class LockCardBinder(
         val repo = ScheduleRepository(context)
         val prefs = repo.prefs
         val isDarkGlass = prefs.lockCardGlassStyle == PrefsStore.GLASS_DARK
-
-        cardRoot.setBackgroundResource(
-            if (isDarkGlass) R.drawable.bg_lock_glass_dark else R.drawable.bg_lock_glass_light
-        )
+        val density = context.resources.displayMetrics.density
+        val alpha = ((prefs.lockCardOpacityPercent.coerceIn(35, 92) / 100f) * 255f).toInt().coerceIn(85, 240)
+        val glassBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 26f * density
+            if (isDarkGlass) {
+                setColor(Color.argb(alpha, 0x16, 0x1C, 0x28))
+                setStroke((1f * density).toInt().coerceAtLeast(1), Color.argb(0x38, 0xFF, 0xFF, 0xFF))
+            } else {
+                setColor(Color.argb(alpha, 0xF5, 0xF7, 0xFB))
+                setStroke((1f * density).toInt().coerceAtLeast(1), Color.argb(0x33, 0x19, 0x1C, 0x20))
+            }
+        }
+        cardRoot.background = glassBg
         val titleColor = if (isDarkGlass) Color.parseColor("#F5F7FA") else Color.parseColor("#191C20")
         val mutedColor = if (isDarkGlass) Color.parseColor("#9AA6BA") else Color.parseColor("#626B78")
         val doneColor = if (isDarkGlass) Color.parseColor("#6F7C91") else Color.parseColor("#A0A8B5")
@@ -90,6 +104,7 @@ class LockCardBinder(
 
         tvCount.text = if (remaining > 0) "$remaining" else "✓"
         tvCount.visibility = if (total > 0 || isPreview) View.VISIBLE else View.GONE
+        updateProgressLine(total, remaining, prefs.privacyMode && !isPreview)
 
         val privacy = prefs.privacyMode && !isPreview
         btnPrivacy.setImageResource(if (privacy) R.drawable.ic_eye_off else R.drawable.ic_eye)
@@ -107,6 +122,7 @@ class LockCardBinder(
 
         if (privacy) {
             scrollView.visibility = View.GONE
+            tvAllDone.visibility = View.GONE
             tvPrivacy.visibility = View.VISIBLE
             tvPrivacy.text = context.getString(R.string.lock_card_privacy)
             tvPrivacy.setOnClickListener { onRequestUnlock() }
@@ -114,9 +130,14 @@ class LockCardBinder(
         }
 
         tvPrivacy.visibility = View.GONE
+        if (!isPreview && total > 0 && remaining == 0 && !prefs.autoHideWhenAllDone) {
+            tvAllDone.visibility = View.VISIBLE
+            tvAllDone.setTextColor(countTextColor)
+        } else {
+            tvAllDone.visibility = View.GONE
+        }
         scrollView.visibility = View.VISIBLE
 
-        val density = context.resources.displayMetrics.density
         val maxListHeight = (228 * density).toInt()
         scrollView.post {
             val lp = scrollView.layoutParams
@@ -171,6 +192,13 @@ class LockCardBinder(
                 val updatedItems = repo.loadTodayItems()
                 val newRemaining = updatedItems.count { t -> !t.isCompleted }
                 tvCount.text = if (newRemaining > 0) "$newRemaining" else "✓"
+                updateProgressLine(updatedItems.size, newRemaining, prefs.privacyMode)
+                if (!prefs.autoHideWhenAllDone && newRemaining == 0 && updatedItems.isNotEmpty()) {
+                    tvAllDone.visibility = View.VISIBLE
+                    tvAllDone.setTextColor(countTextColor)
+                } else {
+                    tvAllDone.visibility = View.GONE
+                }
 
                 LockNotificationManager.refresh(context)
                 SyncScheduler.schedulePendingUpload(context)
@@ -197,6 +225,16 @@ class LockCardBinder(
     fun release() {
         allDoneRunnable?.let { handler.removeCallbacks(it) }
         allDoneRunnable = null
+    }
+
+    private fun updateProgressLine(total: Int, remaining: Int, privacy: Boolean) {
+        if (total > 1 && !privacy) {
+            pbProgress.visibility = View.VISIBLE
+            pbProgress.max = total
+            pbProgress.progress = (total - remaining).coerceIn(0, total)
+        } else {
+            pbProgress.visibility = View.GONE
+        }
     }
 
     private fun applyRowStyle(

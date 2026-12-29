@@ -34,9 +34,12 @@ import com.spike.lockschedule.data.ScheduleListRow
 import com.spike.lockschedule.data.ScheduleRepository
 import com.spike.lockschedule.data.TodayItem
 import com.spike.lockschedule.databinding.ActivityMainBinding
+import com.spike.lockschedule.lockscreen.LockOverlayAccessibilityService
+import com.spike.lockschedule.lockscreen.LockScreenMonitorService
 import com.spike.lockschedule.notification.LockNotificationManager
 import com.spike.lockschedule.notification.NotificationActionReceiver
 import com.spike.lockschedule.receiver.MidnightResetReceiver
+import com.spike.lockschedule.data.PrefsStore
 import com.spike.lockschedule.security.TokenStore
 import com.spike.lockschedule.sync.SyncEngine
 import com.spike.lockschedule.sync.SyncScheduler
@@ -52,6 +55,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var repo: ScheduleRepository
     private lateinit var adapter: TaskAdapter
+    private lateinit var itemTouchHelper: ItemTouchHelper
+    private var didMoveDuringDrag = false
+    private var draggingViewHolder: RecyclerView.ViewHolder? = null
 
     private var activeSectionKeys = arrayListOf<String>()
     private var completedSectionKeys = arrayListOf<String>()
@@ -392,6 +398,9 @@ class MainActivity : AppCompatActivity() {
                         Snackbar.make(binding.root, resId, Snackbar.LENGTH_SHORT).show()
                     }
                 ).show(supportFragmentManager, "daily_note")
+            },
+            onStartDrag = { holder ->
+                itemTouchHelper.startDrag(holder)
             }
         )
 
@@ -405,37 +414,92 @@ class MainActivity : AppCompatActivity() {
         (animator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         binding.rvTasks.itemAnimator = animator
 
-        val touchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
-            0, ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
-        ) {
-            override fun getSwipeDirs(
+        itemTouchHelper = ItemTouchHelper(object : ItemTouchHelper.Callback() {
+            override fun isLongPressDragEnabled(): Boolean = true
+            override fun isItemViewSwipeEnabled(): Boolean = true
+
+            override fun getMovementFlags(
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder
             ): Int {
                 val pos = viewHolder.bindingAdapterPosition
-                val row = adapter.currentList.getOrNull(pos) ?: return 0
+                val row = adapter.getItemAt(pos) ?: return 0
                 if (row !is ScheduleListRow.TaskRow) return 0
                 val item = row.item
-                return if (item.isFromCalendar || item.localTaskId == null || item.isHistoricalArchive) {
-                    0
-                } else {
-                    super.getSwipeDirs(recyclerView, viewHolder)
+                if (item.isFromCalendar || item.localTaskId == null || item.isHistoricalArchive) {
+                    return 0
                 }
+                val dragFlags = if (adapter.isDraggableTaskRow(pos)) {
+                    ItemTouchHelper.UP or ItemTouchHelper.DOWN
+                } else {
+                    0
+                }
+                val swipeFlags = ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
+                return makeMovementFlags(dragFlags, swipeFlags)
             }
 
             override fun onMove(
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder,
                 target: RecyclerView.ViewHolder
-            ): Boolean = false
+            ): Boolean {
+                val from = viewHolder.bindingAdapterPosition
+                val to = target.bindingAdapterPosition
+                if (!adapter.isDraggableTaskRow(from) || !adapter.isDraggableTaskRow(to)) {
+                    return false
+                }
+                val moved = adapter.moveRow(from, to)
+                if (moved) {
+                    didMoveDuringDrag = true
+                    viewHolder.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                }
+                return moved
+            }
+
+            override fun onSelectedChanged(viewHolder: RecyclerView.ViewHolder?, actionState: Int) {
+                super.onSelectedChanged(viewHolder, actionState)
+                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
+                    didMoveDuringDrag = false
+                    draggingViewHolder = viewHolder
+                    adapter.beginDrag()
+                    viewHolder.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    viewHolder.itemView.animate().scaleX(1.025f).scaleY(1.025f).translationZ(14f).setDuration(120L).start()
+                }
+            }
+
+            override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
+                super.clearView(recyclerView, viewHolder)
+                viewHolder.itemView.animate().scaleX(1f).scaleY(1f).translationZ(0f).setDuration(140L).start()
+                if (viewHolder !== draggingViewHolder) return
+                draggingViewHolder = null
+                if (didMoveDuringDrag) {
+                    didMoveDuringDrag = false
+                    val newActiveKeys = adapter.getCurrentActiveSectionKeys()
+                    val newSyncIds = adapter.getCurrentActiveLocalSyncIds()
+                    activeSectionKeys = ArrayList(newActiveKeys)
+                    val switchedFromTime = repo.prefs.taskSortMode == PrefsStore.SORT_BY_TIME
+                    if (switchedFromTime) {
+                        repo.prefs.taskSortMode = PrefsStore.SORT_MANUAL
+                        updateSortModePill()
+                    }
+                    repo.saveManualOrder(newSyncIds)
+                    adapter.endDrag()
+                    refreshUi(syncNotification = true, regroup = false)
+                    SyncScheduler.schedulePendingUpload(this@MainActivity)
+                    if (switchedFromTime) {
+                        Snackbar.make(binding.root, R.string.msg_switched_manual_sort, Snackbar.LENGTH_SHORT).show()
+                    }
+                } else {
+                    adapter.endDrag()
+                }
+            }
 
             override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
                 val pos = viewHolder.bindingAdapterPosition
-                val row = adapter.currentList.getOrNull(pos) as? ScheduleListRow.TaskRow ?: return
+                val row = adapter.getItemAt(pos) as? ScheduleListRow.TaskRow ?: return
                 val id = row.item.localTaskId ?: return
                 val task = repo.db.getTaskById(id) ?: return
                 if (task.isDaily) {
-                    // Restore visual position while user picks stop date
                     adapter.notifyItemChanged(pos)
                     confirmArchiveOrDelete(id)
                 } else {
@@ -443,7 +507,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
-        touchHelper.attachToRecyclerView(binding.rvTasks)
+        itemTouchHelper.attachToRecyclerView(binding.rvTasks)
     }
 
     private fun setupActions() {
@@ -497,6 +561,23 @@ class MainActivity : AppCompatActivity() {
             ).show(supportFragmentManager, "settings")
         }
 
+        binding.btnSortMode.setOnClickListener {
+            val nextMode = if (repo.prefs.taskSortMode == PrefsStore.SORT_MANUAL) {
+                PrefsStore.SORT_BY_TIME
+            } else {
+                PrefsStore.SORT_MANUAL
+            }
+            repo.prefs.taskSortMode = nextMode
+            updateSortModePill()
+            refreshUi(syncNotification = true, regroup = true)
+            Snackbar.make(
+                binding.root,
+                if (nextMode == PrefsStore.SORT_BY_TIME) R.string.msg_switched_time_sort else R.string.sort_mode_manual,
+                Snackbar.LENGTH_SHORT
+            ).show()
+        }
+        updateSortModePill()
+
         binding.fabAdd.setOnClickListener {
             TaskBottomSheet(
                 editingTask = null,
@@ -506,7 +587,8 @@ class MainActivity : AppCompatActivity() {
                     if (created != null) {
                         val key = ScheduleDbHelper.taskSyncKey(created.syncId)
                         if (!activeSectionKeys.contains(key)) {
-                            activeSectionKeys.add(0, key)
+                            // Append at end to match default insertion order
+                            activeSectionKeys.add(key)
                         }
                     }
                     refreshUi(syncNotification = true, regroup = false)
@@ -516,12 +598,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnTipOpenSettings.setOnClickListener {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            val needsPerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 !LockNotificationManager.hasNotificationPermission(this)
-            ) {
-                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                openNotificationChannelSettings()
+            val needsA11y = repo.prefs.lockDisplayMode == PrefsStore.MODE_ACCESSIBILITY_OVERLAY &&
+                !LockOverlayAccessibilityService.isRunning()
+            when {
+                needsPerm -> notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                needsA11y -> runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                else -> openNotificationChannelSettings()
             }
         }
 
@@ -789,14 +873,33 @@ class MainActivity : AppCompatActivity() {
         anim.start()
     }
 
+    private fun updateSortModePill() {
+        val isTime = repo.prefs.taskSortMode == PrefsStore.SORT_BY_TIME
+        binding.btnSortMode.setText(if (isTime) R.string.sort_mode_time else R.string.sort_mode_manual)
+        binding.btnSortMode.setTextColor(
+            ContextCompat.getColor(this, if (isTime) R.color.accent else R.color.text_secondary)
+        )
+        binding.btnSortMode.setBackgroundResource(
+            if (isTime) R.drawable.bg_tag_daily else R.drawable.bg_tag_time
+        )
+    }
+
     private fun updateColorOsBanner() {
         val needsPerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !LockNotificationManager.hasNotificationPermission(this)
+        val needsA11y = repo.prefs.lockDisplayMode == PrefsStore.MODE_ACCESSIBILITY_OVERLAY &&
+            !LockOverlayAccessibilityService.isRunning()
         if (needsPerm) {
             binding.cardTip.visibility = View.VISIBLE
             binding.tvTipTitle.setText(R.string.tip_perm_title)
             binding.tvTipBody.setText(R.string.tip_perm_body)
             binding.btnTipOpenSettings.setText(R.string.tip_perm_btn)
+            binding.btnTipDismiss.visibility = View.GONE
+        } else if (needsA11y) {
+            binding.cardTip.visibility = View.VISIBLE
+            binding.tvTipTitle.setText(R.string.tip_a11y_stopped_title)
+            binding.tvTipBody.setText(R.string.tip_a11y_stopped_body)
+            binding.btnTipOpenSettings.setText(R.string.tip_a11y_stopped_btn)
             binding.btnTipDismiss.visibility = View.GONE
         } else if (!repo.prefs.colorOsTipDismissed) {
             binding.cardTip.visibility = View.VISIBLE

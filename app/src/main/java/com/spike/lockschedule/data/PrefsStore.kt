@@ -126,6 +126,19 @@ class PrefsStore(context: Context) {
         get() = prefs.getBoolean(KEY_LOCK_CARD_ALLOW_NOTIF_FALLBACK, false)
         set(value) = prefs.edit().putBoolean(KEY_LOCK_CARD_ALLOW_NOTIF_FALLBACK, value).apply()
 
+    var lockCardOpacityPercent: Int
+        get() = prefs.getInt(KEY_LOCK_CARD_OPACITY_PERCENT, 72).coerceIn(35, 92)
+        set(value) = prefs.edit().putInt(KEY_LOCK_CARD_OPACITY_PERCENT, value.coerceIn(35, 92)).apply()
+
+    var lockKeepAliveGuard: Boolean
+        get() = prefs.getBoolean(KEY_LOCK_KEEP_ALIVE_GUARD, true)
+        set(value) = prefs.edit().putBoolean(KEY_LOCK_KEEP_ALIVE_GUARD, value).apply()
+
+    // 0 = manual / insertion order (default), 1 = sort by time automatically
+    var taskSortMode: Int
+        get() = prefs.getInt(KEY_TASK_SORT_MODE, SORT_MANUAL)
+        set(value) = prefs.edit().putInt(KEY_TASK_SORT_MODE, value).apply()
+
     companion object {
         private const val PREFS_NAME = "lock_schedule_prefs"
         private const val KEY_LOCK_CARD_ENABLED = "lock_card_enabled"
@@ -158,11 +171,16 @@ class PrefsStore(context: Context) {
         private const val KEY_LOCK_CARD_TOP_PERCENT = "lock_card_top_percent"
         private const val KEY_LOCK_CARD_GLASS_STYLE = "lock_card_glass_style"
         private const val KEY_LOCK_CARD_ALLOW_NOTIF_FALLBACK = "lock_card_allow_notif_fallback"
+        private const val KEY_LOCK_CARD_OPACITY_PERCENT = "lock_card_opacity_percent"
+        private const val KEY_LOCK_KEEP_ALIVE_GUARD = "lock_keep_alive_guard"
+        private const val KEY_TASK_SORT_MODE = "task_sort_mode"
 
         const val MODE_NOTIFICATION = 0
         const val MODE_ACCESSIBILITY_OVERLAY = 1
         const val MODE_LOCK_ACTIVITY = 2
         const val GLASS_DARK = 0
         const val GLASS_LIGHT = 1
+        const val SORT_MANUAL = 0
+        const val SORT_BY_TIME = 1
     }
 }

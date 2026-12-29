@@ -11,7 +11,8 @@ data class LocalTask(
     val endDateExclusive: String?,
     val createdAt: Long,
     val updatedAt: Long,
-    val deletedAt: Long?
+    val deletedAt: Long?,
+    val sortOrder: Long = 0L
 )
 
 data class TodayItem(
@@ -23,7 +24,8 @@ data class TodayItem(
     val isDaily: Boolean,
     val isFromCalendar: Boolean,
     val isCompleted: Boolean,
-    val isHistoricalArchive: Boolean = false
+    val isHistoricalArchive: Boolean = false,
+    val sortOrder: Long = 0L
 )
 
 data class DailyNote(

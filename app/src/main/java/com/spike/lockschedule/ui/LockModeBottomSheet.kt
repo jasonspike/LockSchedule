@@ -1,0 +1,166 @@
+package com.spike.lockschedule.ui
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.SeekBar
+import androidx.core.content.ContextCompat
+import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import com.spike.lockschedule.R
+import com.spike.lockschedule.data.PrefsStore
+import com.spike.lockschedule.databinding.DialogLockModeBinding
+import com.spike.lockschedule.lockscreen.LockOverlayAccessibilityService
+import com.spike.lockschedule.lockscreen.LockScreenMonitorService
+import com.spike.lockschedule.notification.LockNotificationManager
+
+class LockModeBottomSheet(
+    private val onChanged: (String) -> Unit
+) : BottomSheetDialogFragment() {
+
+    private var _binding: DialogLockModeBinding? = null
+    private val binding get() = _binding!!
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = DialogLockModeBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        val ctx = requireContext()
+        val prefs = PrefsStore(ctx)
+
+        when (prefs.lockDisplayMode) {
+            PrefsStore.MODE_ACCESSIBILITY_OVERLAY -> binding.rbModeA11y.isChecked = true
+            PrefsStore.MODE_LOCK_ACTIVITY -> binding.rbModeActivity.isChecked = true
+            else -> binding.rbModeNotif.isChecked = true
+        }
+
+        if (prefs.lockCardGlassStyle == PrefsStore.GLASS_LIGHT) {
+            binding.chipGlassLight.isChecked = true
+        } else {
+            binding.chipGlassDark.isChecked = true
+        }
+
+        binding.switchNotifFallback.isChecked = prefs.lockCardAllowNotifFallback
+        binding.seekPosition.progress = (prefs.lockCardTopPercent - 18).coerceIn(0, 34)
+        updatePositionLabel(prefs.lockCardTopPercent)
+
+        binding.rgLockMode.setOnCheckedChangeListener { _, checkedId ->
+            prefs.lockDisplayMode = when (checkedId) {
+                R.id.rbModeA11y -> PrefsStore.MODE_ACCESSIBILITY_OVERLAY
+                R.id.rbModeActivity -> PrefsStore.MODE_LOCK_ACTIVITY
+                else -> PrefsStore.MODE_NOTIFICATION
+            }
+            LockScreenMonitorService.syncState(ctx)
+            LockNotificationManager.refresh(ctx)
+            LockOverlayAccessibilityService.activeInstance?.reconcile()
+            onChanged(getString(R.string.lock_mode_saved))
+        }
+
+        binding.chipGroupGlass.setOnCheckedStateChangeListener { _, checkedIds ->
+            prefs.lockCardGlassStyle = if (checkedIds.contains(R.id.chipGlassLight)) {
+                PrefsStore.GLASS_LIGHT
+            } else {
+                PrefsStore.GLASS_DARK
+            }
+            LockOverlayAccessibilityService.activeInstance?.refreshLayoutPosition()
+        }
+
+        binding.seekPosition.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val pct = (18 + progress).coerceIn(18, 52)
+                prefs.lockCardTopPercent = pct
+                updatePositionLabel(pct)
+                LockOverlayAccessibilityService.activeInstance?.refreshLayoutPosition()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+
+        binding.btnPreviewGlass.setOnClickListener {
+            val svc = LockOverlayAccessibilityService.activeInstance
+            if (svc != null) {
+                svc.showPreview(5000L)
+            } else {
+                onChanged(getString(R.string.lock_preview_need_a11y))
+                runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            }
+        }
+
+        binding.switchNotifFallback.setOnCheckedChangeListener { _, checked ->
+            prefs.lockCardAllowNotifFallback = checked
+            LockNotificationManager.refresh(ctx)
+        }
+
+        binding.btnPermA11y.setOnClickListener {
+            runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        }
+
+        binding.btnPermBattery.setOnClickListener {
+            requestIgnoreBatteryOptimizations(ctx)
+        }
+
+        binding.btnPermAppDetails.setOnClickListener {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:${ctx.packageName}")
+            }
+            runCatching { startActivity(intent) }
+        }
+
+        refreshPermissionStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshPermissionStatus()
+    }
+
+    private fun updatePositionLabel(pct: Int) {
+        binding.tvPositionLabel.text = getString(R.string.lock_position_label, pct)
+    }
+
+    private fun refreshPermissionStatus() {
+        val ctx = requireContext()
+        val a11yOk = LockOverlayAccessibilityService.isRunning()
+        binding.btnPermA11y.setText(if (a11yOk) R.string.lock_perm_a11y_ok else R.string.lock_perm_a11y_off)
+        binding.btnPermA11y.setTextColor(
+            ContextCompat.getColor(ctx, if (a11yOk) R.color.done_green else R.color.accent)
+        )
+
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val batOk = pm.isIgnoringBatteryOptimizations(ctx.packageName)
+        binding.btnPermBattery.setText(if (batOk) R.string.lock_perm_battery_ok else R.string.lock_perm_battery_off)
+        binding.btnPermBattery.setTextColor(
+            ContextCompat.getColor(ctx, if (batOk) R.color.done_green else R.color.text_primary)
+        )
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun requestIgnoreBatteryOptimizations(ctx: Context) {
+        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.parse("package:${ctx.packageName}")
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        }
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        _binding = null
+    }
+}

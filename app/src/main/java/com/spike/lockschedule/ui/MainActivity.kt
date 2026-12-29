@@ -135,6 +135,7 @@ class MainActivity : AppCompatActivity() {
         repo = ScheduleRepository(this)
         LockNotificationManager.ensureChannel(this)
         MidnightResetReceiver.scheduleNextMidnight(this)
+        com.spike.lockschedule.lockscreen.LockScreenMonitorService.syncState(this)
         SyncScheduler.updatePeriodicSchedule(this)
         UpdateManager.cleanupOldApks(this)
 
@@ -487,6 +488,7 @@ class MainActivity : AppCompatActivity() {
                     LockNotificationManager.refresh(this)
                     Snackbar.make(binding.root, R.string.msg_refreshed, Snackbar.LENGTH_SHORT).show()
                 },
+                onOpenLockMode = { openLockModeSettings() },
                 onOpenSyncSettings = { openSyncSettings() },
                 onCheckUpdateNow = { checkForUpdates(manual = true) },
                 onMessage = { resId ->
@@ -539,6 +541,13 @@ class MainActivity : AppCompatActivity() {
             selectedDate.monthValue - 1,
             selectedDate.dayOfMonth
         ).show()
+    }
+
+    private fun openLockModeSettings() {
+        LockModeBottomSheet { msg ->
+            Snackbar.make(binding.root, msg, Snackbar.LENGTH_SHORT).show()
+            updateColorOsBanner()
+        }.show(supportFragmentManager, "lock_mode")
     }
 
     private fun openSyncSettings() {

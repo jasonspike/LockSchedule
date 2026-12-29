@@ -27,6 +27,7 @@ class SettingsBottomSheet(
     private val onRequestCalendarSync: () -> Unit,
     private val onOpenNotifSettings: () -> Unit,
     private val onRefreshNow: () -> Unit,
+    private val onOpenLockMode: () -> Unit,
     private val onOpenSyncSettings: () -> Unit,
     private val onCheckUpdateNow: () -> Unit,
     private val onMessage: (Int) -> Unit
@@ -87,6 +88,11 @@ class SettingsBottomSheet(
                 prefs.calendarSyncEnabled = false
                 onSettingsChanged()
             }
+        }
+
+        binding.btnOpenLockMode.setOnClickListener {
+            dismiss()
+            onOpenLockMode()
         }
 
         binding.btnNotifSettings.setOnClickListener {

@@ -20,6 +20,7 @@ import androidx.core.content.ContextCompat
 import com.spike.lockschedule.R
 import com.spike.lockschedule.data.ScheduleRepository
 import com.spike.lockschedule.data.TodayItem
+import com.spike.lockschedule.lockscreen.LockOverlayAccessibilityService
 import com.spike.lockschedule.ui.MainActivity
 import kotlin.math.ceil
 
@@ -79,6 +80,15 @@ object LockNotificationManager {
         val prefs = repo.prefs
 
         if (!prefs.lockCardEnabled || !hasNotificationPermission(context)) {
+            cancel(context)
+            return
+        }
+
+        // Hide duplicate notification card when an active glass card mode is handling lock screen
+        val modeActive = (prefs.lockDisplayMode == com.spike.lockschedule.data.PrefsStore.MODE_ACCESSIBILITY_OVERLAY &&
+            LockOverlayAccessibilityService.isRunning()) ||
+            prefs.lockDisplayMode == com.spike.lockschedule.data.PrefsStore.MODE_LOCK_ACTIVITY
+        if (modeActive && !prefs.lockCardAllowNotifFallback) {
             cancel(context)
             return
         }

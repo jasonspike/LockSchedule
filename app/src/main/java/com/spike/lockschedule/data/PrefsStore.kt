@@ -108,6 +108,24 @@ class PrefsStore(context: Context) {
         get() = prefs.getBoolean(KEY_HAS_SEEDED_NOTE_BOOTSTRAP, false)
         set(value) = prefs.edit().putBoolean(KEY_HAS_SEEDED_NOTE_BOOTSTRAP, value).apply()
 
+    // Lock-screen display mode: 0 = notification, 1 = accessibility overlay (recommended), 2 = fullscreen lock activity
+    var lockDisplayMode: Int
+        get() = prefs.getInt(KEY_LOCK_DISPLAY_MODE, MODE_NOTIFICATION)
+        set(value) = prefs.edit().putInt(KEY_LOCK_DISPLAY_MODE, value).apply()
+
+    var lockCardTopPercent: Int
+        get() = prefs.getInt(KEY_LOCK_CARD_TOP_PERCENT, 32).coerceIn(18, 52)
+        set(value) = prefs.edit().putInt(KEY_LOCK_CARD_TOP_PERCENT, value.coerceIn(18, 52)).apply()
+
+    // 0 = dark smoked glass, 1 = light frosted glass
+    var lockCardGlassStyle: Int
+        get() = prefs.getInt(KEY_LOCK_CARD_GLASS_STYLE, GLASS_DARK)
+        set(value) = prefs.edit().putInt(KEY_LOCK_CARD_GLASS_STYLE, value).apply()
+
+    var lockCardAllowNotifFallback: Boolean
+        get() = prefs.getBoolean(KEY_LOCK_CARD_ALLOW_NOTIF_FALLBACK, false)
+        set(value) = prefs.edit().putBoolean(KEY_LOCK_CARD_ALLOW_NOTIF_FALLBACK, value).apply()
+
     companion object {
         private const val PREFS_NAME = "lock_schedule_prefs"
         private const val KEY_LOCK_CARD_ENABLED = "lock_card_enabled"
@@ -136,5 +154,15 @@ class PrefsStore(context: Context) {
         private const val KEY_LAST_SYNC_ERROR = "last_sync_error"
         private const val KEY_HAS_SEEDED_SYNC_BOOTSTRAP = "has_seeded_sync_bootstrap"
         private const val KEY_HAS_SEEDED_NOTE_BOOTSTRAP = "has_seeded_note_bootstrap"
+        private const val KEY_LOCK_DISPLAY_MODE = "lock_display_mode"
+        private const val KEY_LOCK_CARD_TOP_PERCENT = "lock_card_top_percent"
+        private const val KEY_LOCK_CARD_GLASS_STYLE = "lock_card_glass_style"
+        private const val KEY_LOCK_CARD_ALLOW_NOTIF_FALLBACK = "lock_card_allow_notif_fallback"
+
+        const val MODE_NOTIFICATION = 0
+        const val MODE_ACCESSIBILITY_OVERLAY = 1
+        const val MODE_LOCK_ACTIVITY = 2
+        const val GLASS_DARK = 0
+        const val GLASS_LIGHT = 1
     }
 }

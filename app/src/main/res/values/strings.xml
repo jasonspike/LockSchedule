@@ -169,4 +169,39 @@
     <string name="sync_not_configured">请先在设置中配置 Agent 云同步</string>
     <string name="sync_need_config">请粘贴有效的 LS2: 配置串</string>
     <string name="sync_need_token">请输入 GitHub Fine-grained PAT</string>
+
+    <string name="a11y_service_label">今日日程锁屏卡片</string>
+    <string name="a11y_service_desc">仅在锁屏且亮屏时于屏幕中段显示磨砂日程卡片，不读取屏幕内容，不遮挡屏下指纹与系统时钟。</string>
+    <string name="lock_monitor_channel_name">锁屏显示守护</string>
+    <string name="lock_monitor_notif_title">今日日程锁屏守护中</string>
+    <string name="lock_monitor_notif_sub">仅用于亮屏瞬间拉起专属日程页</string>
+
+    <string name="lock_card_title">今日计划</string>
+    <string name="lock_card_privacy">隐私保护已开启\n解锁手机后查看具体日程</string>
+    <string name="lock_card_all_done">今日日程已全部完成</string>
+    <string name="lock_unlock_hint">点击或上滑解锁</string>
+
+    <string name="lock_mode_section">锁屏展示模式与外观</string>
+    <string name="btn_open_lock_mode">锁屏玻璃卡片设置（推荐）</string>
+    <string name="lock_mode_sheet_title">锁屏展示模式</string>
+    <string name="lock_mode_a11y">原生锁屏玻璃卡片（推荐）</string>
+    <string name="lock_mode_a11y_sub">亮屏即现 · 保留原生时钟与屏下指纹 · 可直接点圆圈勾选</string>
+    <string name="lock_mode_activity">专属毛玻璃锁屏页</string>
+    <string name="lock_mode_activity_sub">壁纸穿透 + 极简大时钟 + 居中玻璃卡片（点底部解锁）</string>
+    <string name="lock_mode_notif">系统通知卡片（轻量）</string>
+    <string name="lock_mode_notif_sub">无需无障碍或后台权限，依赖系统通知栏展开</string>
+    <string name="lock_glass_style_label">玻璃质感</string>
+    <string name="lock_glass_dark">深色磨砂</string>
+    <string name="lock_glass_light">浅色半透</string>
+    <string name="lock_position_label">卡片垂直位置（避开时钟与屏下指纹）：%1$d%%</string>
+    <string name="lock_preview_btn">实时预览 5 秒</string>
+    <string name="lock_preview_need_a11y">请先开启下方「无障碍服务」即可实时预览</string>
+    <string name="lock_keep_notif_fallback">同时保留系统通知卡片</string>
+    <string name="lock_perm_title">ColorOS 权限体检（点击一键跳转）</string>
+    <string name="lock_perm_a11y_ok">无障碍锁屏卡片：已开启</string>
+    <string name="lock_perm_a11y_off">无障碍锁屏卡片：未开启（点击开启）</string>
+    <string name="lock_perm_battery_ok">电池优化：已设为不受限制</string>
+    <string name="lock_perm_battery_off">电池优化：建议关闭（点击设置）</string>
+    <string name="lock_perm_app_details">应用详情（开启锁屏显示 / 后台弹出 / 自启动）</string>
+    <string name="lock_mode_saved">已切换锁屏展示模式</string>
 </resources>

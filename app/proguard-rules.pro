@@ -1,0 +1,3 @@
+-keep class com.spike.lockschedule.notification.NotificationActionReceiver { *; }
+-keep class com.spike.lockschedule.receiver.MidnightResetReceiver { *; }
+-keepattributes *Annotation*

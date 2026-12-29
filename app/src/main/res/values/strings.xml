@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">今日日程</string>
+    <string name="notif_channel_name">锁屏今日日程</string>
+    <string name="notif_channel_desc">在锁屏界面展示今日待办日程，并支持免解锁直接勾选</string>
+
+    <string name="notif_remaining_short">余 %1$d 项</string>
+    <string name="notif_expanded_header">还剩 %1$d 项 · %2$d/%3$d</string>
+    <string name="notif_header_all_done_short">全部完成（%1$d/%1$d）</string>
+    <string name="notif_privacy_title_remaining">还有 %1$d 项待办</string>
+    <string name="notif_privacy_unlock_hint">点击解锁后查看</string>
+    <string name="notif_privacy_placeholder">隐私保护已开启\n点击此处解锁后查看今日日程</string>
+    <string name="notif_all_done_sub">辛苦了，明天见</string>
+
+    <string name="progress_active_title">今日进度</string>
+    <string name="progress_remaining_sub">还剩 %1$d 项待完成</string>
+    <string name="progress_all_done_title">全部完成</string>
+    <string name="progress_all_done_sub">今天的 %1$d 项已完成，锁屏卡片已自动隐藏</string>
+    <string name="progress_fraction">%1$d / %2$d</string>
+    <string name="progress_empty_title">今天很轻松</string>
+    <string name="progress_empty_sub">点击右下角添加第一条日程</string>
+
+    <string name="completed_section_title">已完成 · %1$d</string>
+    <string name="completed_collapse">收起</string>
+    <string name="completed_expand">展开</string>
+
+    <string name="empty_title">暂无今日日程</string>
+    <string name="empty_sub">添加后的日程会自动出现在锁屏卡片上\n也可以在设置中开启同步系统日历</string>
+
+    <string name="add_task">添加日程</string>
+    <string name="add_task_title">新建日程</string>
+    <string name="edit_task_title">编辑日程</string>
+    <string name="task_title_hint">例如：吃维生素、提交周报</string>
+    <string name="pick_time_optional">选择时间（可选）</string>
+    <string name="clear_time">清除</string>
+    <string name="repeat_once">仅今天</string>
+    <string name="repeat_daily">每日重复</string>
+    <string name="postpone_tomorrow">顺延到明天</string>
+    <string name="save">保存</string>
+    <string name="delete">删除</string>
+    <string name="error_empty_title">请输入日程内容</string>
+
+    <string name="tag_daily">每日</string>
+    <string name="tag_calendar">日历</string>
+
+    <string name="tip_perm_title">需要开启通知权限</string>
+    <string name="tip_perm_body">锁屏卡片依赖系统通知机制，无需后台常驻，几乎不耗电。</string>
+    <string name="tip_perm_btn">开启通知权限</string>
+
+    <string name="tip_coloros_title">OPPO Find X8s 锁屏小贴士</string>
+    <string name="tip_coloros_body">进入通知设置，勾选「锁屏」并打开「置顶通知」，锁屏上即可一眼看到并直接点圆圈勾选。</string>
+    <string name="tip_coloros_btn">打开通知设置</string>
+    <string name="tip_dismiss">知道了</string>
+
+    <string name="settings_title">锁屏与同步设置</string>
+    <string name="diag_perm_ok">通知权限：已开启</string>
+    <string name="diag_perm_missing">通知权限：未开启</string>
+    <string name="diag_channel_ok">锁屏频道：正常</string>
+    <string name="diag_channel_muted">锁屏频道：已关闭或受限</string>
+    <string name="setting_lock_card">在锁屏显示今日日程卡片</string>
+    <string name="setting_lock_card_sub">关闭后立即隐藏锁屏通知卡片</string>
+    <string name="setting_auto_hide">全部完成后自动隐藏卡片</string>
+    <string name="setting_auto_hide_sub">勾完最后一项，还你干净锁屏</string>
+    <string name="setting_privacy">隐私遮蔽模式</string>
+    <string name="setting_privacy_sub">在锁屏隐藏标题，点击需解锁才能恢复显示</string>
+    <string name="setting_calendar">同步 OPPO 系统日历</string>
+    <string name="setting_calendar_sub">只读今日日程，勾选状态仅存本地</string>
+    <string name="btn_open_notif_settings">OPPO 锁屏通知详情设置</string>
+    <string name="btn_refresh_card">立即刷新锁屏卡片</string>
+
+    <string name="msg_notif_enabled">已开启通知，锁屏卡片已刷新</string>
+    <string name="msg_notif_denied">未授予通知权限，无法在锁屏显示</string>
+    <string name="msg_calendar_enabled">已开启系统日历同步</string>
+    <string name="msg_calendar_denied">未授予日历读取权限</string>
+    <string name="msg_privacy_on">已开启锁屏隐私遮蔽</string>
+    <string name="msg_privacy_off">已关闭锁屏隐私遮蔽</string>
+    <string name="msg_refreshed">已刷新锁屏卡片</string>
+    <string name="msg_postponed">已顺延到明天</string>
+    <string name="msg_deleted">已删除「%1$s」</string>
+    <string name="msg_deleted_count">已删除 %1$d 项日程</string>
+    <string name="action_undo">撤销</string>
+    <string name="action_go_settings">去设置</string>
+
+    <string name="update_section_title">应用更新</string>
+    <string name="setting_auto_update">启动时自动检查更新</string>
+    <string name="setting_auto_update_sub">每 6 小时最多检查一次，零后台耗电</string>
+    <string name="btn_mirror_config">下载加速镜像（可选）</string>
+    <string name="btn_check_update">检查更新（当前 v%1$s）</string>
+    <string name="mirror_dialog_title">GitHub 加速镜像前缀</string>
+    <string name="mirror_dialog_hint">留空则直连 GitHub，例如 https://gh-proxy.com/</string>
+    <string name="mirror_cleared">已恢复直连 GitHub</string>
+    <string name="mirror_saved">已保存镜像地址</string>
+    <string name="update_checking">正在检查新版本…</string>
+    <string name="update_already_latest">已是最新版本（v%1$s）</string>
+    <string name="update_check_failed">检查更新失败：%1$s</string>
+    <string name="update_found_title">发现新版本 v%1$s</string>
+    <string name="update_default_notes">体验优化与问题修复</string>
+    <string name="update_ignore">忽略此版本</string>
+    <string name="update_now">立即更新</string>
+    <string name="update_retry">重试下载</string>
+    <string name="update_downloading">下载中…</string>
+    <string name="update_connecting">正在连接更新服务器…</string>
+    <string name="update_ready_install">校验通过，正在调起安装器…</string>
+    <string name="update_failed_msg">下载失败：%1$s</string>
+    <string name="update_need_install_perm">请先开启「允许安装未知应用」，返回后自动继续安装</string>
+    <string name="update_no_installer">无法打开系统安装器</string>
+</resources>

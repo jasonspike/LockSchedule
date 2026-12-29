@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_page">#0F1115</color>
+    <color name="bg_card">#1A1D24</color>
+    <color name="bg_card_subtle">#232732</color>
+    <color name="stroke_card">#262A34</color>
+
+    <color name="text_primary">#F2F4F8</color>
+    <color name="text_secondary">#9AA2B2</color>
+    <color name="text_completed">#5E6575</color>
+
+    <color name="accent">#5A8BFF</color>
+    <color name="accent_soft">#1E2942</color>
+    <color name="done_green">#2ECC85</color>
+    <color name="danger">#FF6369</color>
+
+    <color name="tag_calendar_bg">#182E24</color>
+    <color name="tag_calendar_text">#4FD194</color>
+
+    <color name="notif_text_primary">#F2F4F8</color>
+    <color name="notif_text_muted">#9AA2B2</color>
+    <color name="notif_divider">#22FFFFFF</color>
+</resources>

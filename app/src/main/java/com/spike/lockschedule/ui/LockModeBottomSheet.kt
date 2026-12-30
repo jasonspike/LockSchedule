@@ -16,6 +16,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.spike.lockschedule.R
 import com.spike.lockschedule.data.PrefsStore
 import com.spike.lockschedule.databinding.DialogLockModeBinding
+import com.spike.lockschedule.lockscreen.LockNotifObserverService
 import com.spike.lockschedule.lockscreen.LockOverlayAccessibilityService
 import com.spike.lockschedule.lockscreen.LockScreenMonitorService
 import com.spike.lockschedule.notification.LockNotificationManager
@@ -53,8 +54,7 @@ class LockModeBottomSheet(
         }
 
         binding.switchNotifFallback.isChecked = prefs.lockCardAllowNotifFallback
-        binding.switchKeepAliveGuard.isChecked = prefs.lockKeepAliveGuard
-        binding.seekPosition.progress = (prefs.lockCardTopPercent - 18).coerceIn(0, 34)
+        binding.seekPosition.progress = (prefs.lockCardTopPercent - 18).coerceIn(0, 44)
         binding.seekOpacity.progress = (prefs.lockCardOpacityPercent - 35).coerceIn(0, 57)
         updatePositionLabel(prefs.lockCardTopPercent)
         updateOpacityLabel(prefs.lockCardOpacityPercent)
@@ -82,7 +82,7 @@ class LockModeBottomSheet(
 
         binding.seekPosition.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val pct = (18 + progress).coerceIn(18, 52)
+                val pct = (18 + progress).coerceIn(18, 62)
                 prefs.lockCardTopPercent = pct
                 updatePositionLabel(pct)
                 LockOverlayAccessibilityService.activeInstance?.refreshLayoutPosition()
@@ -104,11 +104,6 @@ class LockModeBottomSheet(
             override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
         })
 
-        binding.switchKeepAliveGuard.setOnCheckedChangeListener { _, checked ->
-            prefs.lockKeepAliveGuard = checked
-            LockScreenMonitorService.syncState(ctx)
-        }
-
         binding.btnPreviewGlass.setOnClickListener {
             val svc = LockOverlayAccessibilityService.activeInstance
             if (svc != null) {
@@ -126,6 +121,10 @@ class LockModeBottomSheet(
 
         binding.btnPermA11y.setOnClickListener {
             runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        }
+
+        binding.btnPermNotifListener.setOnClickListener {
+            runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         }
 
         binding.btnPermBattery.setOnClickListener {
@@ -160,15 +159,25 @@ class LockModeBottomSheet(
         val permEnabled = LockOverlayAccessibilityService.isAccessibilityPermissionEnabled(ctx)
         val svcRunning = LockOverlayAccessibilityService.isRunning()
         val attached = LockOverlayAccessibilityService.isOverlayAttached()
-        binding.tvDiag3State.text = getString(
+        val statusLine = getString(
             R.string.lock_diag_status,
             if (permEnabled) "已开" else "未开",
             if (svcRunning) "已连" else "未连",
             if (attached) "已挂载" else "隐藏"
         )
+        val err = PrefsStore(ctx).lastLockError
+        binding.tvDiag3State.text = if (err.isNotBlank()) "$statusLine\n最近异常：$err" else statusLine
         binding.btnPermA11y.setText(if (svcRunning) R.string.lock_perm_a11y_ok else R.string.lock_perm_a11y_off)
         binding.btnPermA11y.setTextColor(
             ContextCompat.getColor(ctx, if (svcRunning) R.color.done_green else R.color.accent)
+        )
+
+        val notifListenerOk = LockNotifObserverService.isPermissionGranted(ctx)
+        binding.btnPermNotifListener.setText(
+            if (notifListenerOk) R.string.lock_perm_notif_listener_ok else R.string.lock_perm_notif_listener_off
+        )
+        binding.btnPermNotifListener.setTextColor(
+            ContextCompat.getColor(ctx, if (notifListenerOk) R.color.done_green else R.color.text_primary)
         )
 
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager

@@ -31,10 +31,14 @@ class LockCardBinder(
     private val rootView: View,
     private val onUserDismiss: () -> Unit,
     private val onAllDoneDismiss: () -> Unit,
-    private val onRequestUnlock: () -> Unit
+    private val onRequestUnlock: () -> Unit,
+    private val onToggleCompact: ((Boolean) -> Unit)? = null
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val cardRoot: LinearLayout = rootView.findViewById(R.id.cardGlassRoot)
+    private val pillLayout: LinearLayout = rootView.findViewById(R.id.layoutGlassPill)
+    private val tvPillText: TextView = rootView.findViewById(R.id.tvGlassPillText)
+    private val ivPillArrow: ImageView = rootView.findViewById(R.id.ivGlassPillArrow)
     private val headerLayout: View = rootView.findViewById(R.id.layoutGlassHeader)
     private val tvTitle: TextView = rootView.findViewById(R.id.tvGlassTitle)
     private val tvCount: TextView = rootView.findViewById(R.id.tvGlassCount)
@@ -62,9 +66,21 @@ class LockCardBinder(
             it.animate().rotationBy(360f).setDuration(600L).start()
             SyncScheduler.schedulePendingUpload(context, delayMs = 0L)
         }
+        tvTitle.setOnClickListener {
+            if (onToggleCompact != null) {
+                it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                onToggleCompact.invoke(true)
+            }
+        }
+        pillLayout.setOnClickListener {
+            if (onToggleCompact != null) {
+                it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                onToggleCompact.invoke(false)
+            }
+        }
     }
 
-    fun bind(isPreview: Boolean = false): Int {
+    fun bind(isPreview: Boolean = false, compactPill: Boolean = false): Int {
         allDoneRunnable?.let { handler.removeCallbacks(it) }
         allDoneRunnable = null
 
@@ -93,6 +109,8 @@ class LockCardBinder(
         tvTitle.setTextColor(titleColor)
         tvCount.setTextColor(countTextColor)
         tvPrivacy.setTextColor(mutedColor)
+        tvPillText.setTextColor(titleColor)
+        ivPillArrow.setColorFilter(mutedColor)
         btnSync.setColorFilter(mutedColor)
         btnPrivacy.setColorFilter(if (prefs.privacyMode && !isPreview) countTextColor else mutedColor)
         btnClose.setColorFilter(mutedColor)
@@ -101,6 +119,29 @@ class LockCardBinder(
         val items = repo.loadTodayItems()
         val remaining = items.count { !it.isCompleted }
         val total = items.size
+
+        if (compactPill && !isPreview) {
+            cardRoot.setPadding(0, 0, 0, 0)
+            pillLayout.visibility = View.VISIBLE
+            headerLayout.visibility = View.GONE
+            pbProgress.visibility = View.GONE
+            tvPrivacy.visibility = View.GONE
+            tvAllDone.visibility = View.GONE
+            scrollView.visibility = View.GONE
+            tvPillText.text = when {
+                prefs.privacyMode && remaining > 0 -> context.getString(R.string.lock_pill_privacy, remaining)
+                remaining > 0 -> context.getString(R.string.lock_pill_remaining, remaining)
+                else -> context.getString(R.string.lock_pill_done)
+            }
+            return total
+        }
+
+        val padH = (18 * density).toInt()
+        val padTop = (16 * density).toInt()
+        val padBot = (14 * density).toInt()
+        cardRoot.setPadding(padH, padTop, padH, padBot)
+        pillLayout.visibility = View.GONE
+        headerLayout.visibility = View.VISIBLE
 
         tvCount.text = if (remaining > 0) "$remaining" else "✓"
         tvCount.visibility = if (total > 0 || isPreview) View.VISIBLE else View.GONE

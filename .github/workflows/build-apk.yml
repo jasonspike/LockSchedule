@@ -48,26 +48,37 @@ jobs:
         if: always()
         run: rm -rf keystore
 
-      - name: Prepare APK and latest.json metadata
+      - name: Prepare APK, CHANGELOG notes, and latest.json
         run: |
           VERSION_CODE=$(grep -oE 'versionCode\s*=\s*[0-9]+' app/build.gradle.kts | head -n1 | grep -oE '[0-9]+')
           VERSION_NAME=$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n1 | cut -d'"' -f2)
           cp app/build/outputs/apk/release/app-release.apk LockSchedule-release.apk
           SHA256=$(sha256sum LockSchedule-release.apk | awk '{print $1}')
           SIZE_BYTES=$(stat -c%s LockSchedule-release.apk)
-          NOTES=$(git log -1 --pretty=%s)
+          FALLBACK_NOTES=$(git log -1 --pretty=%B)
           PUBLISHED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          export VERSION_CODE VERSION_NAME SHA256 SIZE_BYTES NOTES PUBLISHED_AT
+          export VERSION_CODE VERSION_NAME SHA256 SIZE_BYTES FALLBACK_NOTES PUBLISHED_AT
           python3 - <<'PY'
-          import json, os
+          import json, os, re
+          ver = os.environ["VERSION_NAME"]
+          notes = os.environ["FALLBACK_NOTES"].strip()
+          if os.path.exists("CHANGELOG.md"):
+              text = open("CHANGELOG.md", "r", encoding="utf-8").read()
+              m = re.search(rf"^##\s*\[?{re.escape(ver)}\]?[^\n]*\n(.*?)(?=^##\s|\Z)", text, re.S | re.M)
+              if m and m.group(1).strip():
+                  notes = m.group(1).strip()
+          with open("release_notes.md", "w", encoding="utf-8") as f:
+              f.write(notes + "\n")
+          # Concise plain-text notes for in-app update dialog
+          app_notes = re.sub(r"^###\s*", "", notes, flags=re.M).strip()
           data = {
               "versionCode": int(os.environ["VERSION_CODE"]),
-              "versionName": os.environ["VERSION_NAME"],
+              "versionName": ver,
               "apkName": "LockSchedule-release.apk",
-              "apkUrl": f"https://github.com/jasonspike/LockSchedule/releases/download/v{os.environ['VERSION_NAME']}/LockSchedule-release.apk",
+              "apkUrl": f"https://github.com/jasonspike/LockSchedule/releases/download/v{ver}/LockSchedule-release.apk",
               "sha256": os.environ["SHA256"],
               "sizeBytes": int(os.environ["SIZE_BYTES"]),
-              "notes": os.environ["NOTES"],
+              "notes": app_notes,
               "publishedAt": os.environ["PUBLISHED_AT"],
           }
           with open("latest.json", "w", encoding="utf-8") as f:
@@ -75,7 +86,7 @@ jobs:
           PY
           echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
-          ls -lh LockSchedule-release.apk latest.json
+          ls -lh LockSchedule-release.apk latest.json release_notes.md
           cat latest.json
 
       - name: Upload workflow artifact
@@ -92,10 +103,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v${VERSION_NAME}"
-          NOTES=$(git log -1 --pretty=%B)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" LockSchedule-release.apk latest.json --clobber
-            gh release edit "$TAG" --title "LockSchedule ${TAG}" --notes "$NOTES" --latest
+            gh release edit "$TAG" --title "LockSchedule ${TAG}" --notes-file release_notes.md --latest
           else
-            gh release create "$TAG" LockSchedule-release.apk latest.json --title "LockSchedule ${TAG}" --notes "$NOTES" --latest
+            gh release create "$TAG" LockSchedule-release.apk latest.json --title "LockSchedule ${TAG}" --notes-file release_notes.md --latest
           fi

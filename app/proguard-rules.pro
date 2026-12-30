@@ -3,5 +3,6 @@
 -keep class com.spike.lockschedule.sync.SyncJobService { *; }
 -keep class com.spike.lockschedule.lockscreen.LockOverlayAccessibilityService { *; }
 -keep class com.spike.lockschedule.lockscreen.LockScreenMonitorService { *; }
+-keep class com.spike.lockschedule.lockscreen.LockNotifObserverService { *; }
 -keep class com.spike.lockschedule.lockscreen.LockScreenActivity { *; }
 -keepattributes *Annotation*

@@ -15,7 +15,6 @@ class MidnightResetReceiver : BroadcastReceiver() {
         val repo = ScheduleRepository(context)
         repo.prefs.notifPage = 0
         LockNotificationManager.refresh(context)
-        com.spike.lockschedule.lockscreen.LockScreenMonitorService.syncState(context)
         scheduleNextMidnight(context)
     }
 

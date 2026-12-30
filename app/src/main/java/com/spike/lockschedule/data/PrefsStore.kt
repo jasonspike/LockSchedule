@@ -114,8 +114,8 @@ class PrefsStore(context: Context) {
         set(value) = prefs.edit().putInt(KEY_LOCK_DISPLAY_MODE, value).apply()
 
     var lockCardTopPercent: Int
-        get() = prefs.getInt(KEY_LOCK_CARD_TOP_PERCENT, 32).coerceIn(18, 52)
-        set(value) = prefs.edit().putInt(KEY_LOCK_CARD_TOP_PERCENT, value.coerceIn(18, 52)).apply()
+        get() = prefs.getInt(KEY_LOCK_CARD_TOP_PERCENT, 32).coerceIn(18, 62)
+        set(value) = prefs.edit().putInt(KEY_LOCK_CARD_TOP_PERCENT, value.coerceIn(18, 62)).apply()
 
     // 0 = dark smoked glass, 1 = light frosted glass
     var lockCardGlassStyle: Int
@@ -131,8 +131,12 @@ class PrefsStore(context: Context) {
         set(value) = prefs.edit().putInt(KEY_LOCK_CARD_OPACITY_PERCENT, value.coerceIn(35, 92)).apply()
 
     var lockKeepAliveGuard: Boolean
-        get() = prefs.getBoolean(KEY_LOCK_KEEP_ALIVE_GUARD, true)
+        get() = prefs.getBoolean(KEY_LOCK_KEEP_ALIVE_GUARD, false)
         set(value) = prefs.edit().putBoolean(KEY_LOCK_KEEP_ALIVE_GUARD, value).apply()
+
+    var lastLockError: String
+        get() = prefs.getString(KEY_LAST_LOCK_ERROR, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_LAST_LOCK_ERROR, value).apply()
 
     // 0 = manual / insertion order (default), 1 = sort by time automatically
     var taskSortMode: Int
@@ -173,6 +177,7 @@ class PrefsStore(context: Context) {
         private const val KEY_LOCK_CARD_ALLOW_NOTIF_FALLBACK = "lock_card_allow_notif_fallback"
         private const val KEY_LOCK_CARD_OPACITY_PERCENT = "lock_card_opacity_percent"
         private const val KEY_LOCK_KEEP_ALIVE_GUARD = "lock_keep_alive_guard"
+        private const val KEY_LAST_LOCK_ERROR = "last_lock_error"
         private const val KEY_TASK_SORT_MODE = "task_sort_mode"
 
         const val MODE_NOTIFICATION = 0

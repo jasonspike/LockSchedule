@@ -2,6 +2,17 @@
 
 本项目采用 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格记录每个版本的变更，版本号遵循语义化版本（`MAJOR.MINOR.PATCH`）。
 
+## [2.2.1] - 2026-12-30
+
+### Fixed
+- 修复无障碍锁屏服务在 Android 14/15/16（ColorOS）下提示「此服务出现故障」的根因：移除模式 A 在后台回调中非法拉起前台服务的逻辑，并将模式 B 的 `startForeground` 升级为 `ServiceCompat.startForeground(..., FOREGROUND_SERVICE_TYPE_SPECIAL_USE)` 配合异常隔离与 `lastLockError` 诊断。
+
+### Added
+- **解决与其他应用锁屏通知重叠**：新增可选「智能避让锁屏通知」服务（仅统计其他应用通知数量，不读取标题或正文）——无通知时贴合时钟下方、1 条时自动下移、2 条及以上自动收起为精简胶囊。
+- **一键折叠/展开胶囊**：点击玻璃卡片标题即可随时切换精简胶囊（`今日 · 剩 N 项`）与完整卡片，无需额外权限也防遮挡。
+- 卡片垂直位置滑块范围扩展至 `18%–62%`。
+- GitHub Releases 与应用内更新弹窗现已自动从 `CHANGELOG.md` 读取对应版本说明。
+
 ## [2.2.0] - 2026-12-30
 
 ### Added

@@ -216,4 +216,12 @@
     <string name="tip_a11y_stopped_title">锁屏玻璃卡片未连接</string>
     <string name="tip_a11y_stopped_body">检测到无障碍锁屏服务未运行，点击重新开启即可恢复锁屏秒显。建议在多任务界面给本应用加锁。</string>
     <string name="tip_a11y_stopped_btn">开启无障碍服务</string>
+
+    <string name="notif_listener_label">今日日程智能避让通知</string>
+    <string name="lock_pill_remaining">今日 · 剩 %1$d 项</string>
+    <string name="lock_pill_privacy">今日 · %1$d 项待办</string>
+    <string name="lock_pill_done">今日已完成 ✓</string>
+    <string name="lock_pill_tip">提示：点击锁屏卡片上的「今日计划」标题，可一键折叠为精简胶囊。</string>
+    <string name="lock_perm_notif_listener_ok">智能避让通知：已开启（仅计数，不读内容）</string>
+    <string name="lock_perm_notif_listener_off">智能避让其他通知（可选 · 防止重叠）</string>
 </resources>

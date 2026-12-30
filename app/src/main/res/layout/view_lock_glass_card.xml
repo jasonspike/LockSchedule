@@ -10,6 +10,37 @@
     android:paddingTop="16dp"
     android:paddingBottom="14dp">
 
+    <!-- Compact Pill (shown automatically when 2+ notifications exist or manually collapsed) -->
+    <LinearLayout
+        android:id="@+id/layoutGlassPill"
+        android:layout_width="wrap_content"
+        android:layout_height="38dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="14dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvGlassPillText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFeatureSettings="tnum"
+            android:includeFontPadding="false"
+            android:text="今日 · 剩 1 项"
+            android:textColor="#F5F7FA"
+            android:textSize="13.5sp"
+            android:textStyle="bold" />
+
+        <ImageView
+            android:id="@+id/ivGlassPillArrow"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:layout_marginStart="6dp"
+            android:contentDescription="@null"
+            android:rotation="90"
+            android:src="@drawable/ic_chevron_right" />
+    </LinearLayout>
+
     <!-- Header -->
     <LinearLayout
         android:id="@+id/layoutGlassHeader"

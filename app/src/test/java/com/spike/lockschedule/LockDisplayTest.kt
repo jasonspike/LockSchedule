@@ -1,8 +1,12 @@
 package com.spike.lockschedule
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.Intent
+import android.hardware.display.DisplayManager
+import android.os.Looper
+import android.view.Display
 import com.spike.lockschedule.data.PrefsStore
 import com.spike.lockschedule.data.ScheduleDbHelper
 import com.spike.lockschedule.data.ScheduleRepository
@@ -22,11 +26,13 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketException
+import java.time.Duration
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -299,5 +305,69 @@ class LockDisplayTest : DatabaseTest() {
             controller.destroy()
         }
         assertFalse(LockCardKeepAliveService.isRunning)
+    }
+
+    @Test
+    fun keepAliveDisplayTransitionsRefreshOnLockAndIgnoreSameState() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        PrefsStore(app).hasSeeded = true
+        val db = ScheduleDbHelper.getInstance(app)
+        db.insertTask("Display Test Task", "23:15", false, LocalDate.now().toString())
+
+        val keyguard = app.getSystemService(KeyguardManager::class.java)!!
+        val display = app.getSystemService(DisplayManager::class.java)!!.getDisplay(Display.DEFAULT_DISPLAY)!!
+        val looper = shadowOf(Looper.getMainLooper())
+
+        val controller = Robolectric.buildService(LockCardKeepAliveService::class.java).create().startCommand(0, 1)
+        val service = controller.get()
+        try {
+            // Ensure deterministic baseline in STATE_ON.
+            shadowOf(display).setState(Display.STATE_ON)
+            service.handleDisplayStateChanged(Display.STATE_ON)
+            service.refreshCountForTest = 0
+
+            // 1. Repeated STATE_ON (LTPO refresh rate / brightness churn) must be ignored.
+            service.handleDisplayStateChanged(Display.STATE_ON)
+            assertEquals(0, service.refreshCountForTest)
+
+            // 2. STATE_ON -> STATE_OFF while locked triggers immediate refresh + 650ms confirm refresh.
+            shadowOf(keyguard).setKeyguardLocked(true)
+            shadowOf(display).setState(Display.STATE_OFF)
+            service.handleDisplayStateChanged(Display.STATE_OFF)
+            assertEquals(1, service.refreshCountForTest)
+
+            looper.idleFor(Duration.ofMillis(700))
+            assertEquals(2, service.refreshCountForTest)
+
+            // 3. STATE_OFF -> STATE_DOZE (still non-ON) must NOT trigger an extra refresh.
+            shadowOf(display).setState(Display.STATE_DOZE)
+            service.handleDisplayStateChanged(Display.STATE_DOZE)
+            assertEquals(2, service.refreshCountForTest)
+
+            // 4. Advance past 1500ms debounce, wake while locked -> refreshes once.
+            ShadowSystemClock.advanceBy(Duration.ofMillis(1600))
+            shadowOf(display).setState(Display.STATE_ON)
+            service.handleDisplayStateChanged(Display.STATE_ON)
+            assertEquals(3, service.refreshCountForTest)
+
+            // 5. Unlocked STATE_ON -> STATE_OFF then quick wake within 200ms cancels delayed confirmation.
+            shadowOf(keyguard).setKeyguardLocked(false)
+            shadowOf(display).setState(Display.STATE_OFF)
+            service.handleDisplayStateChanged(Display.STATE_OFF)
+            assertEquals(4, service.refreshCountForTest)
+
+            looper.idleFor(Duration.ofMillis(200))
+            shadowOf(display).setState(Display.STATE_ON)
+            service.handleDisplayStateChanged(Display.STATE_ON)
+            looper.idleFor(Duration.ofMillis(6000))
+            assertEquals(4, service.refreshCountForTest)
+
+            // 6. Disabling master switch removes notification and leaves no stale re-post.
+            coordinator.setMasterEnabled(app, false)
+            looper.idleFor(Duration.ofMillis(6000))
+            assertFalse(manager.activeNotifications.any { it.id == LockNotificationManager.NOTIFICATION_ID })
+        } finally {
+            controller.destroy()
+        }
     }
 }

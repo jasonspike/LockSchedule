@@ -191,10 +191,18 @@
     <string name="lock_mode_notif">系统通知卡片（轻量）</string>
     <string name="lock_mode_notif_sub">无需无障碍或后台权限，依赖系统通知栏展开</string>
     <string name="lock_glass_style_label">玻璃质感</string>
-    <string name="lock_glass_dark">深色磨砂</string>
-    <string name="lock_glass_light">浅色半透</string>
+    <string name="lock_glass_dark">深色烟晶</string>
+    <string name="lock_glass_light">浅色瓷白</string>
+    <string name="lock_position_policy_label">位置策略</string>
+    <string name="lock_pos_pin_top">永远置顶</string>
+    <string name="lock_pos_smart_avoid">智能避让通知</string>
+    <string name="lock_pos_pin_top_hint">始终固定在时钟正下方（轻巧单行）；如同时来通知可能会重叠。</string>
+    <string name="lock_pos_smart_avoid_hint">有通知时自动下移到通知下方，无通知时回到时钟正下方。</string>
+    <string name="lock_motto_hint">锁屏座右铭（可选）</string>
+    <string name="lock_motto_helper">写一句想每天提醒自己的话；留空则完全不显示</string>
+    <string name="lock_card_privacy_short">今日日程已隐藏</string>
     <string name="lock_position_label">卡片垂直位置（避开时钟与屏下指纹）：%1$d%%</string>
-    <string name="lock_preview_btn">实时预览 5 秒</string>
+    <string name="lock_preview_btn">实时预览 8 秒（可点展开）</string>
     <string name="lock_preview_need_a11y">请先开启下方「无障碍服务」即可实时预览</string>
     <string name="lock_keep_notif_fallback">同时保留系统通知卡片</string>
     <string name="lock_perm_title">ColorOS 权限体检（点击一键跳转）</string>
@@ -221,7 +229,7 @@
     <string name="lock_pill_remaining">今日 · 剩 %1$d 项</string>
     <string name="lock_pill_privacy">今日 · %1$d 项待办</string>
     <string name="lock_pill_done">今日已完成 ✓</string>
-    <string name="lock_pill_tip">提示：点击锁屏卡片上的「今日计划」标题，可一键折叠为精简胶囊。</string>
+    <string name="lock_pill_tip">提示：默认仅显示当前待办，轻点卡片展开全部；横滑卡片/标题可临时收起。</string>
     <string name="lock_perm_notif_listener_ok">智能避让通知：已开启（仅计数，不读内容）</string>
     <string name="lock_perm_notif_listener_off">开启「智能避让其他通知」（防与微信等通知重叠）</string>
 </resources>

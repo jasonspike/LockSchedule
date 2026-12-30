@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -53,9 +55,27 @@ class LockModeBottomSheet(
             binding.chipGlassDark.isChecked = true
         }
 
+        if (prefs.lockCardPositionPolicy == PrefsStore.POSITION_SMART_AVOID) {
+            binding.chipPosSmartAvoid.isChecked = true
+            binding.tvPosPolicyHint.setText(R.string.lock_pos_smart_avoid_hint)
+        } else {
+            binding.chipPosPinTop.isChecked = true
+            binding.tvPosPolicyHint.setText(R.string.lock_pos_pin_top_hint)
+        }
+
+        binding.etLockMotto.setText(prefs.lockCardMotto)
+        binding.etLockMotto.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                prefs.lockCardMotto = s?.toString().orEmpty()
+                LockOverlayAccessibilityService.activeInstance?.refreshLayoutPosition()
+            }
+        })
+
         binding.switchNotifFallback.isChecked = prefs.lockCardAllowNotifFallback
         binding.seekPosition.progress = (prefs.lockCardTopPercent - 18).coerceIn(0, 44)
-        binding.seekOpacity.progress = (prefs.lockCardOpacityPercent - 35).coerceIn(0, 57)
+        binding.seekOpacity.progress = (prefs.lockCardOpacityPercent - 55).coerceIn(0, 41)
         updatePositionLabel(prefs.lockCardTopPercent)
         updateOpacityLabel(prefs.lockCardOpacityPercent)
 
@@ -80,6 +100,20 @@ class LockModeBottomSheet(
             LockOverlayAccessibilityService.activeInstance?.refreshLayoutPosition()
         }
 
+        binding.chipGroupPosPolicy.setOnCheckedStateChangeListener { _, checkedIds ->
+            val smartAvoid = checkedIds.contains(R.id.chipPosSmartAvoid)
+            prefs.lockCardPositionPolicy = if (smartAvoid) {
+                PrefsStore.POSITION_SMART_AVOID
+            } else {
+                PrefsStore.POSITION_PIN_TOP
+            }
+            binding.tvPosPolicyHint.setText(
+                if (smartAvoid) R.string.lock_pos_smart_avoid_hint else R.string.lock_pos_pin_top_hint
+            )
+            LockOverlayAccessibilityService.activeInstance?.refreshLayoutPosition()
+            refreshPermissionStatus()
+        }
+
         binding.seekPosition.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val pct = (18 + progress).coerceIn(18, 62)
@@ -94,7 +128,7 @@ class LockModeBottomSheet(
 
         binding.seekOpacity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val pct = (35 + progress).coerceIn(35, 92)
+                val pct = (55 + progress).coerceIn(55, 96)
                 prefs.lockCardOpacityPercent = pct
                 updateOpacityLabel(pct)
                 LockOverlayAccessibilityService.activeInstance?.refreshLayoutPosition()
@@ -107,7 +141,7 @@ class LockModeBottomSheet(
         binding.btnPreviewGlass.setOnClickListener {
             val svc = LockOverlayAccessibilityService.activeInstance
             if (svc != null) {
-                svc.showPreview(5000L)
+                svc.showPreview(8000L)
             } else {
                 onChanged(getString(R.string.lock_preview_need_a11y))
                 runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
@@ -159,7 +193,9 @@ class LockModeBottomSheet(
         val permEnabled = LockOverlayAccessibilityService.isAccessibilityPermissionEnabled(ctx)
         val svcRunning = LockOverlayAccessibilityService.isRunning()
         val attached = LockOverlayAccessibilityService.isOverlayAttached()
+        val prefs = PrefsStore(ctx)
         val avoidPart = when {
+            prefs.lockCardPositionPolicy == PrefsStore.POSITION_PIN_TOP -> " · 位置:永远置顶"
             LockNotifObserverService.isRunning() -> " · 避让:已连(${LockNotifObserverService.otherNotifCount}条)"
             LockNotifObserverService.isPermissionGranted(ctx) -> " · 避让:等待连接"
             else -> " · 避让:未开"

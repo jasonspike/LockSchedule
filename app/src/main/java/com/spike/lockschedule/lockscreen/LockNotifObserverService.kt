@@ -22,6 +22,8 @@ class LockNotifObserverService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         instance = null
+        otherNotifCount = 0
+        LockOverlayAccessibilityService.activeInstance?.onExternalNotificationsChanged(0)
         super.onListenerDisconnected()
     }
 
@@ -84,8 +86,11 @@ class LockNotifObserverService : NotificationListenerService() {
 
                 true
             }
+            val prevCount = otherNotifCount
             otherNotifCount = count
-            LockOverlayAccessibilityService.activeInstance?.onExternalNotificationsChanged(count)
+            if (count != prevCount) {
+                LockOverlayAccessibilityService.activeInstance?.onExternalNotificationsChanged(count)
+            }
         }
     }
 

@@ -5,4 +5,4 @@
     android:accessibilityFlags="flagDefault"
     android:canRetrieveWindowContent="false"
     android:description="@string/a11y_service_desc"
-    android:notificationTimeout="100" />
+    android:notificationTimeout="0" />

@@ -27,11 +27,18 @@ class LockScreenActivity : AppCompatActivity() {
     private var cardBinder: LockCardBinder? = null
     private var touchStartY = 0f
 
-    private val closeReceiver = object : BroadcastReceiver() {
+    private val systemCloseReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_USER_PRESENT, Intent.ACTION_SCREEN_OFF -> finishSafely()
-                NotificationActionReceiver.ACTION_DATA_CHANGED -> cardBinder?.bind(isPreview = false)
+            }
+        }
+    }
+
+    private val dataChangedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == NotificationActionReceiver.ACTION_DATA_CHANGED) {
+                cardBinder?.bind(isPreview = false, compact = false)
             }
         }
     }
@@ -89,7 +96,7 @@ class LockScreenActivity : AppCompatActivity() {
             onRequestUnlock = { requestUnlock() }
         )
         cardBinder = binder
-        binder.bind(isPreview = false)
+        binder.bind(isPreview = false, compact = false)
 
         btnUnlock.setOnClickListener { requestUnlock() }
         root.setOnTouchListener { _, ev ->
@@ -113,12 +120,17 @@ class LockScreenActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        val filter = IntentFilter().apply {
+        val sysFilter = IntentFilter().apply {
             addAction(Intent.ACTION_USER_PRESENT)
             addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(NotificationActionReceiver.ACTION_DATA_CHANGED)
         }
-        ContextCompat.registerReceiver(this, closeReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, systemCloseReceiver, sysFilter, ContextCompat.RECEIVER_EXPORTED)
+        ContextCompat.registerReceiver(
+            this,
+            dataChangedReceiver,
+            IntentFilter(NotificationActionReceiver.ACTION_DATA_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
     }
 
     override fun onResume() {
@@ -128,12 +140,13 @@ class LockScreenActivity : AppCompatActivity() {
             finishSafely()
             return
         }
-        cardBinder?.bind(isPreview = false)
+        cardBinder?.bind(isPreview = false, compact = false)
     }
 
     override fun onStop() {
         super.onStop()
-        runCatching { unregisterReceiver(closeReceiver) }
+        runCatching { unregisterReceiver(systemCloseReceiver) }
+        runCatching { unregisterReceiver(dataChangedReceiver) }
     }
 
     override fun onDestroy() {

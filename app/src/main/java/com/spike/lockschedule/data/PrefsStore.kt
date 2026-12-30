@@ -114,7 +114,7 @@ class PrefsStore(context: Context) {
         set(value) = prefs.edit().putInt(KEY_LOCK_DISPLAY_MODE, value).apply()
 
     var lockCardTopPercent: Int
-        get() = prefs.getInt(KEY_LOCK_CARD_TOP_PERCENT, 32).coerceIn(18, 62)
+        get() = prefs.getInt(KEY_LOCK_CARD_TOP_PERCENT, 26).coerceIn(18, 62)
         set(value) = prefs.edit().putInt(KEY_LOCK_CARD_TOP_PERCENT, value.coerceIn(18, 62)).apply()
 
     // 0 = dark smoked glass, 1 = light frosted glass
@@ -122,13 +122,25 @@ class PrefsStore(context: Context) {
         get() = prefs.getInt(KEY_LOCK_CARD_GLASS_STYLE, GLASS_DARK)
         set(value) = prefs.edit().putInt(KEY_LOCK_CARD_GLASS_STYLE, value).apply()
 
+    // 0 = always pinned at top (below clock), 1 = smartly avoid visible lock-screen notifications
+    var lockCardPositionPolicy: Int
+        get() = prefs.getInt(KEY_LOCK_CARD_POSITION_POLICY, POSITION_PIN_TOP)
+        set(value) = prefs.edit().putInt(KEY_LOCK_CARD_POSITION_POLICY, value).apply()
+
+    var lockCardMotto: String
+        get() = prefs.getString(KEY_LOCK_CARD_MOTTO, "").orEmpty()
+        set(value) {
+            val cleaned = value.trim().replace(Regex("\\s+"), " ").take(36)
+            prefs.edit().putString(KEY_LOCK_CARD_MOTTO, cleaned).apply()
+        }
+
     var lockCardAllowNotifFallback: Boolean
         get() = prefs.getBoolean(KEY_LOCK_CARD_ALLOW_NOTIF_FALLBACK, false)
         set(value) = prefs.edit().putBoolean(KEY_LOCK_CARD_ALLOW_NOTIF_FALLBACK, value).apply()
 
     var lockCardOpacityPercent: Int
-        get() = prefs.getInt(KEY_LOCK_CARD_OPACITY_PERCENT, 72).coerceIn(35, 92)
-        set(value) = prefs.edit().putInt(KEY_LOCK_CARD_OPACITY_PERCENT, value.coerceIn(35, 92)).apply()
+        get() = prefs.getInt(KEY_LOCK_CARD_OPACITY_PERCENT, 88).coerceIn(55, 96)
+        set(value) = prefs.edit().putInt(KEY_LOCK_CARD_OPACITY_PERCENT, value.coerceIn(55, 96)).apply()
 
     var lockKeepAliveGuard: Boolean
         get() = prefs.getBoolean(KEY_LOCK_KEEP_ALIVE_GUARD, false)
@@ -174,6 +186,8 @@ class PrefsStore(context: Context) {
         private const val KEY_LOCK_DISPLAY_MODE = "lock_display_mode"
         private const val KEY_LOCK_CARD_TOP_PERCENT = "lock_card_top_percent"
         private const val KEY_LOCK_CARD_GLASS_STYLE = "lock_card_glass_style"
+        private const val KEY_LOCK_CARD_POSITION_POLICY = "lock_card_position_policy"
+        private const val KEY_LOCK_CARD_MOTTO = "lock_card_motto"
         private const val KEY_LOCK_CARD_ALLOW_NOTIF_FALLBACK = "lock_card_allow_notif_fallback"
         private const val KEY_LOCK_CARD_OPACITY_PERCENT = "lock_card_opacity_percent"
         private const val KEY_LOCK_KEEP_ALIVE_GUARD = "lock_keep_alive_guard"
@@ -185,6 +199,8 @@ class PrefsStore(context: Context) {
         const val MODE_LOCK_ACTIVITY = 2
         const val GLASS_DARK = 0
         const val GLASS_LIGHT = 1
+        const val POSITION_PIN_TOP = 0
+        const val POSITION_SMART_AVOID = 1
         const val SORT_MANUAL = 0
         const val SORT_BY_TIME = 1
     }

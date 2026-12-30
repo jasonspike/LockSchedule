@@ -69,8 +69,24 @@ jobs:
                   notes = m.group(1).strip()
           with open("release_notes.md", "w", encoding="utf-8") as f:
               f.write(notes + "\n")
-          # Concise plain-text notes for in-app update dialog
-          app_notes = re.sub(r"^###\s*", "", notes, flags=re.M).strip()
+          # Concise plain-text summary for in-app update dialog (prevents overflowing older sheets)
+          bullets = []
+          for raw_line in notes.splitlines():
+              line = raw_line.strip()
+              if not line or line.startswith("###"):
+                  continue
+              if line.startswith(("- ", "* ")):
+                  cleaned = line[2:].strip()
+              else:
+                  continue
+              cleaned = re.sub(r"\*\*(.*?)\*\*", r"\1", cleaned)
+              cleaned = cleaned.replace("`", "")
+              if len(cleaned) > 46:
+                  cleaned = cleaned[:45].rstrip("，；。、： ") + "…"
+              bullets.append(f"• {cleaned}")
+              if len(bullets) >= 4:
+                  break
+          app_notes = "\n".join(bullets) if bullets else re.sub(r"[*`#]+", "", notes).strip()[:160]
           data = {
               "versionCode": int(os.environ["VERSION_CODE"]),
               "versionName": ver,

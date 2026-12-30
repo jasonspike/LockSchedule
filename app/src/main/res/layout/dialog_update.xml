@@ -44,16 +44,24 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/tvUpdateNotes"
+    <ScrollView
+        android:id="@+id/scrollUpdateNotes"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
         android:background="@drawable/bg_tag_time"
-        android:lineSpacingExtra="3dp"
-        android:padding="12dp"
-        android:textColor="@color/text_primary"
-        android:textSize="13.5sp" />
+        android:fadeScrollbars="false"
+        android:overScrollMode="never">
+
+        <TextView
+            android:id="@+id/tvUpdateNotes"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:lineSpacingExtra="4dp"
+            android:padding="12dp"
+            android:textColor="@color/text_primary"
+            android:textSize="13.5sp" />
+    </ScrollView>
 
     <LinearLayout
         android:id="@+id/layoutDownloadProgress"

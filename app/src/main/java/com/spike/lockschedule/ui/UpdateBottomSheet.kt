@@ -4,6 +4,9 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.spike.lockschedule.R
 import com.spike.lockschedule.data.PrefsStore
@@ -40,7 +43,26 @@ class UpdateBottomSheet(
             binding.tvUpdateSize.visibility = View.GONE
         }
 
-        binding.tvUpdateNotes.text = info.notes.ifBlank { getString(R.string.update_default_notes) }
+        binding.tvUpdateNotes.text = formatConciseNotes(
+            info.notes.ifBlank { getString(R.string.update_default_notes) }
+        )
+
+        val maxNotesPx = (160f * resources.displayMetrics.density).toInt()
+        binding.tvUpdateNotes.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(
+                v: View, left: Int, top: Int, right: Int, bottom: Int,
+                oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int
+            ) {
+                binding.tvUpdateNotes.removeOnLayoutChangeListener(this)
+                val b = _binding ?: return
+                val lp = b.scrollUpdateNotes.layoutParams ?: return
+                val targetH = if (bottom - top > maxNotesPx) maxNotesPx else LinearLayout.LayoutParams.WRAP_CONTENT
+                if (lp.height != targetH) {
+                    lp.height = targetH
+                    b.scrollUpdateNotes.layoutParams = lp
+                }
+            }
+        })
 
         binding.btnIgnoreUpdate.setOnClickListener {
             PrefsStore(requireContext()).ignoredVersionCode = info.versionCode
@@ -50,6 +72,39 @@ class UpdateBottomSheet(
         binding.btnStartUpdate.setOnClickListener {
             if (isDownloading) return@setOnClickListener
             startDownload()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val sheet = (dialog as? BottomSheetDialog)
+            ?.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            ?: return
+        val behavior = BottomSheetBehavior.from(sheet)
+        behavior.skipCollapsed = true
+        behavior.state = BottomSheetBehavior.STATE_EXPANDED
+    }
+
+    private fun formatConciseNotes(raw: String): String {
+        val sectionHeaders = setOf("added", "changed", "fixed", "removed", "deprecated", "security")
+        val lines = raw.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") && it.lowercase() !in sectionHeaders }
+            .map { line ->
+                val stripped = line.removePrefix("- ").removePrefix("* ").removePrefix("• ").trim()
+                    .replace("**", "")
+                    .replace("`", "")
+                val short = if (stripped.length > 52) stripped.take(51).trimEnd('，', '；', '。', '、', '：', ' ') + "…" else stripped
+                "• $short"
+            }
+            .toList()
+        if (lines.isEmpty()) return raw.replace("**", "").replace("`", "").take(180)
+        val shown = lines.take(5)
+        val joined = shown.joinToString("\n")
+        return if (lines.size > 5 || joined.length > 220) {
+            shown.joinToString("\n").take(215).trimEnd() + "\n…（完整日志见 GitHub Release）"
+        } else {
+            joined
         }
     }
 

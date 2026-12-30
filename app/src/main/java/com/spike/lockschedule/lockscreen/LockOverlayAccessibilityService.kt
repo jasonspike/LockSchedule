@@ -80,6 +80,9 @@ class LockOverlayAccessibilityService : AccessibilityService() {
         }
     }
 
+    private var watchdogLastAudioCheckMs = 0L
+    private val pendingRemovedViews = ArrayList<View>(2)
+
     private val watchdogRunnable = object : Runnable {
         override fun run() {
             runCatching {
@@ -88,12 +91,23 @@ class LockOverlayAccessibilityService : AccessibilityService() {
                     return
                 }
                 if (hideIfUnlocked("watchdog")) return
-                if (isInCallOrRingtone()) {
-                    hideOverlayNow(invalidatePendingFetch = true)
-                    return
+                val now = SystemClock.uptimeMillis()
+                if (now - watchdogLastAudioCheckMs >= AUDIO_CHECK_INTERVAL_MS) {
+                    watchdogLastAudioCheckMs = now
+                    if (isInCallOrRingtone()) {
+                        hideOverlayNow(invalidatePendingFetch = true)
+                        return
+                    }
                 }
                 handler.postDelayed(this, WATCHDOG_INTERVAL_MS)
-            }.onFailure { recordError(it) }
+            }.onFailure {
+                watchdogRunning = false
+                recordError(it)
+                if (overlayView != null && !isPreviewMode) {
+                    handler.postDelayed(this, 350L)
+                    watchdogRunning = true
+                }
+            }
         }
     }
 
@@ -107,11 +121,11 @@ class LockOverlayAccessibilityService : AccessibilityService() {
                         scheduleWakeRetries(intArrayOf(120, 320))
                     }
                     Intent.ACTION_SCREEN_OFF -> {
-                        Log.d(TAG, "vanish trigger=ACTION_SCREEN_OFF t=${SystemClock.uptimeMillis()}")
+                        Log.i(TAG, "vanish trigger=ACTION_SCREEN_OFF t=${SystemClock.uptimeMillis()}")
                         endLockSession()
                     }
                     Intent.ACTION_USER_PRESENT -> {
-                        Log.d(TAG, "vanish trigger=ACTION_USER_PRESENT t=${SystemClock.uptimeMillis()}")
+                        Log.i(TAG, "vanish trigger=ACTION_USER_PRESENT t=${SystemClock.uptimeMillis()}")
                         endLockSession()
                     }
                 }
@@ -340,16 +354,16 @@ class LockOverlayAccessibilityService : AccessibilityService() {
         }.onFailure { recordError(it) }
     }
 
-    private fun hideIfUnlocked(trigger: String, eventTimeMs: Long = -1L): Boolean {
+    private fun hideIfUnlocked(trigger: String, eventTimeMs: Long = -1L, deferRemoval: Boolean = false): Boolean {
         val pm = powerManager ?: (getSystemService(Context.POWER_SERVICE) as PowerManager).also { powerManager = it }
         val km = keyguardManager ?: (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).also { keyguardManager = it }
         if (!pm.isInteractive || !km.isKeyguardLocked) {
             if (overlayView != null || isPreviewMode) {
                 val now = SystemClock.uptimeMillis()
                 val lag = if (eventTimeMs > 0L) now - eventTimeMs else -1L
-                Log.d(TAG, "vanish trigger=$trigger t=$now eventLagMs=$lag")
+                Log.i(TAG, "vanish trigger=$trigger t=$now eventLagMs=$lag")
             }
-            endLockSession()
+            endLockSession(deferRemoval = deferRemoval)
             return true
         }
         return false
@@ -361,21 +375,24 @@ class LockOverlayAccessibilityService : AccessibilityService() {
         isPreviewMode = false
     }
 
-    private fun endLockSession() {
+    private fun endLockSession(deferRemoval: Boolean = false) {
         lockSessionId.incrementAndGet()
         dataRequestId++
         cancelPreview()
         dismissedForCurrentLock = false
         suppressedByTransientUi = false
         cardState = CardState.COMPACT
-        hideOverlayNow(invalidatePendingFetch = false)
+        hideOverlayNow(invalidatePendingFetch = false, deferRemoval = deferRemoval)
     }
 
     private fun isInCallOrRingtone(): Boolean {
         val audio = audioManager ?: (getSystemService(Context.AUDIO_SERVICE) as AudioManager).also { audioManager = it }
-        return audio.mode == AudioManager.MODE_RINGTONE ||
-            audio.mode == AudioManager.MODE_IN_CALL ||
-            audio.mode == AudioManager.MODE_IN_COMMUNICATION
+        return when (audio.mode) {
+            AudioManager.MODE_RINGTONE,
+            AudioManager.MODE_IN_CALL,
+            AudioManager.MODE_IN_COMMUNICATION -> true
+            else -> false
+        }
     }
 
     private fun showOrUpdateOverlay(preview: Boolean, itemsSnapshot: List<TodayItem>, snapshotDateKey: String?) {
@@ -446,6 +463,20 @@ class LockOverlayAccessibilityService : AccessibilityService() {
             maxListHeightPx = maxListH
         )
 
+        // Catch ColorOS unlock resize/insets wakeup before delayed ACTION_USER_PRESENT (~328ms).
+        // Hide visually immediately and defer physical removeViewImmediate until after traversal.
+        view.setOnApplyWindowInsetsListener { v, insets ->
+            if (!isPreviewMode && overlayView === v) {
+                hideIfUnlocked("overlay_insets", deferRemoval = true)
+            }
+            insets
+        }
+        view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (!isPreviewMode && overlayView === v) {
+                hideIfUnlocked("overlay_layout", deferRemoval = true)
+            }
+        }
+
         view.alpha = 0f
         view.translationY = -8f
         val added = runCatching {
@@ -465,7 +496,7 @@ class LockOverlayAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun hideOverlayNow(invalidatePendingFetch: Boolean) {
+    private fun hideOverlayNow(invalidatePendingFetch: Boolean, deferRemoval: Boolean = false) {
         if (invalidatePendingFetch) {
             dataRequestId++
         }
@@ -475,13 +506,23 @@ class LockOverlayAccessibilityService : AccessibilityService() {
         val view = overlayView ?: return
         val t0 = SystemClock.uptimeMillis()
         view.animate().cancel()
+        view.alpha = 0f
         view.visibility = View.GONE
         overlayView = null
         cardBinder?.release()
         cardBinder = null
-        runCatching { windowManager?.removeViewImmediate(view) }
-            .onFailure { recordError(it) }
-        Log.d(TAG, "hideOverlayNow removed in ${SystemClock.uptimeMillis() - t0}ms")
+        pendingRemovedViews.add(view)
+        val removeWindow = Runnable {
+            if (!pendingRemovedViews.remove(view)) return@Runnable
+            runCatching { windowManager?.removeViewImmediate(view) }
+                .onFailure { recordError(it) }
+            Log.i(TAG, "hideOverlayNow removed in ${SystemClock.uptimeMillis() - t0}ms defer=$deferRemoval")
+        }
+        if (deferRemoval) {
+            handler.postAtFrontOfQueue(removeWindow)
+        } else {
+            removeWindow.run()
+        }
     }
 
     private fun scheduleUnlockRechecks() {
@@ -620,7 +661,14 @@ class LockOverlayAccessibilityService : AccessibilityService() {
         handler.removeCallbacksAndMessages(null)
         pendingReconcileRunnable = null
         watchdogRunning = false
-        hideOverlayNow(invalidatePendingFetch = true)
+        hideOverlayNow(invalidatePendingFetch = true, deferRemoval = false)
+        if (pendingRemovedViews.isNotEmpty()) {
+            val copy = ArrayList(pendingRemovedViews)
+            pendingRemovedViews.clear()
+            for (v in copy) {
+                runCatching { windowManager?.removeViewImmediate(v) }
+            }
+        }
         dataExecutor.shutdownNow()
         if (systemReceiverRegistered) {
             runCatching { unregisterReceiver(systemScreenReceiver) }
@@ -634,7 +682,9 @@ class LockOverlayAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "LockOverlay"
-        private const val WATCHDOG_INTERVAL_MS = 350L
+        // Runs ONLY while overlayView is mounted & screen is awake; stops immediately on unlock/sleep.
+        private const val WATCHDOG_INTERVAL_MS = 40L
+        private const val AUDIO_CHECK_INTERVAL_MS = 350L
 
         @Volatile
         var activeInstance: LockOverlayAccessibilityService? = null

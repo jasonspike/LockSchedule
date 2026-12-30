@@ -5,11 +5,15 @@
 ## [2.3.3] - 2026-12-30
 
 ### Added
-- 新增可选「极速解锁秒隐」（通过 `UsageStatsManager` 捕获解锁早期 `ACTIVITY_RESUMED`/`KEYGUARD_HIDDEN` 信号，含重叠窗口去重与防回弹保护），缓解 ColorOS 解锁动画期间约 300ms 的状态滞后。
+- 新增可选「极速解锁秒隐」（通过 `UsageStatsManager` 捕获解锁早期 `ACTIVITY_RESUMED`/`KEYGUARD_HIDDEN` 信号，含重叠窗口去重与防回弹保护），缓解 ColorOS 解锁动画期间约 300ms 的状态滞后；实测 OPPO Find X8s 解锁消失耗时由约 350ms 降至 30–54ms，早于 ColorOS 解锁动画启动。
 - 未开启额外权限时亦对新鲜的非锁屏界面事件做提前临时挂起（带自动延迟恢复），并保留人脸识别停留锁屏不误隐。
 - 将 `ScheduleDbHelper` 统一为私有构造单例，修复 `SQLiteConnectionPool` 泄漏告警。
 
 ## [2.3.2] - 2026-12-30
+
+### Changed
+- 新增 `.debug` 本地开发构建风味（`com.spike.lockschedule.debug` / `今日日程 Dev`），支持与正式版同机并存快速调试。
+- GitHub Actions 改为仅在推送 `v*` 标签或手动触发时发布 GitHub Release 与 `latest.json`，避免日常提交覆盖线上版本。
 
 ### Fixed
 - 针对 ColorOS 解锁广播延迟约 330ms 的问题，增加窗口 `Insets`/`Layout` 状态复核（同步隐藏并延后移除防重入）与 `40ms` 解锁守卫，降低锁屏卡片解锁后的残留延迟。

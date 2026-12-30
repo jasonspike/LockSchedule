@@ -6,12 +6,17 @@
 
 ColorOS 原生便签/待办小组件只能在解锁后的桌面勾选，锁屏上的流体云和日历提醒偏单次事件通知，缺少一张**亮屏即见、免解锁即可逐条打勾、全部完成后自动隐藏**的今日清单。
 
-LockSchedule 旨在补上这一空缺：坚持纯原生轻量开发（当前 Release APK 约 **1.51 MB**，无 Compose / Room / 第三方网络框架），离线可用、低功耗，并支持与电脑端的 **Antigravity** 和 **Codex** 协作同步。
+LockSchedule 旨在补上这一空缺：坚持纯原生轻量开发（当前 `v2.3.3` Release APK 约 **1.53 MB**，无 Compose / Room / 第三方网络框架），离线可用、低功耗，并支持与电脑端的 **Antigravity** 和 **Codex** 协作同步。
 
 ## 核心功能
 
 - **三种锁屏展示模式**
-  - **原生锁屏玻璃卡片（推荐）**：通过无障碍特殊窗口悬浮在系统时钟与屏下指纹之间，不遮挡指纹解锁；支持深色磨砂 / 浅色半透、垂直位置（18%–52%）与不透明度（35%–92%）实时预览调节、横滑临时收起、隐私一键遮蔽（解除隐私需解锁），以及来电/闹钟/相机/密码界面自动退让。
+  - **原生锁屏玻璃卡片（推荐）**：通过无障碍特殊窗口悬浮在系统时钟与屏下指纹之间，不遮挡指纹解锁。
+    - **Apple 风格三层玻璃质感**：`LockGlassMaterial` 三层渲染（垂直深浅渐变 + 顶部柔和反光 + 1px 精密内描边），支持深色烟晶 / 浅色瓷白两套配色。
+    - **默认置顶单任务紧凑卡片**：固定宽度、紧贴时钟下方仅展示当前第一条待办；点击圆圈直接打勾并自动切至下一项，轻点卡片本体原地展开完整清单（展开/收起顶部锚点锁定，重新锁屏自动恢复紧凑态）。
+    - **可选个人座右铭**：最多 36 字、仅本地保存，留空或开启隐私模式时自动隐藏不占位。
+    - **位置策略与外观调节**：支持「永远置顶（默认）」与「智能避让通知（可选，仅统计外部可见高优先级通知数、不读内容）」两档策略；垂直位置 `18%–62%`、不透明度 `55%–96%`（默认 `88%`），支持 **只读 8 秒实时预览**（预览时可点击体验展开/收起且不修改真实数据）、横滑临时收起、隐私一键遮蔽，以及来电/闹钟/相机/密码界面自动退让。
+    - **极速解锁秒隐**：`0ms` 无障碍事件超时 + 非锁屏界面提前挂起 + 可选 `UsageStatsManager` 极速加速；OPPO Find X8s 实测解锁消失耗时由 ~`350ms` 降至 **`30–54ms`**（早于 ColorOS 解锁动画启动），且人脸解锁停留锁屏 0 误隐。
   - **专属毛玻璃锁屏页（可选）**：壁纸穿透 + 极简大时钟 + 居中玻璃日程卡 + 底部点击/上滑解锁。
   - **系统通知卡片（轻量兜底）**：无需无障碍权限，折叠态可直接打卡第一条待办。
 - **极简日程与自由排序**
@@ -26,7 +31,7 @@ LockSchedule 旨在补上这一空缺：坚持纯原生轻量开发（当前 Rel
   - 通过独立的私有 GitHub 数据仓库（追加式 JSONL 操作日志 + `blob SHA` 乐观锁 + 幂等 `op_id`）实现无服务器同步，手机端 Token 使用 Android Keystore AES-256-GCM 加密存储，私人日记同步默认关闭。
   - 同步请求固定直连官方 `https://api.github.com`，与 APK 更新镜像彻底隔离。
 - **应用内自动更新**
-  - 通过 GitHub Releases 的 `latest.json` 检测新版本（启动时每 6 小时最多检查一次），下载后自动执行 SHA-256 校验并拉起系统安装器无缝覆盖升级。
+  - 通过 GitHub Releases 的 `latest.json` 检测新版本（启动时每 6 小时最多检查一次）；`latest.json` 自动生成精简 4 条摘要，更新弹窗内置独立滚动区且下载按钮固定可见，下载后自动执行 SHA-256 校验并拉起系统安装器无缝覆盖升级。
 
 ## 快速上手
 
@@ -34,7 +39,9 @@ LockSchedule 旨在补上这一空缺：坚持纯原生轻量开发（当前 Rel
 2. **开启锁屏玻璃卡片（OPPO Find X8s）**：
    - 打开 **设置 → 锁屏玻璃卡片设置（推荐）**，选择 **原生锁屏玻璃卡片**。
    - 按提示开启无障碍服务「今日日程锁屏卡片」、关闭电池优化、并在多任务界面给应用加锁，确保后台划掉后锁屏依然稳定显示。
-   - 点 **实时预览 5 秒** 调整到最顺眼的位置与透明度。
+   - （推荐）在「锁屏玻璃卡片设置」一键开启 **「极速解锁秒隐」（使用情况访问权限）**，解锁时在系统动画启动前秒隐。
+   - （可选）开启 **「智能避让通知」（通知使用权）** 并切换位置策略，防止锁屏卡片遮挡其他应用通知。
+   - 点 **实时预览 8 秒** 调整位置、透明度、风格与座右铭。
 3. **（可选）连接 Antigravity / Codex**：
    - 在电脑端生成不含密钥的配对串：
      ```powershell
@@ -47,20 +54,35 @@ LockSchedule 旨在补上这一空缺：坚持纯原生轻量开发（当前 Rel
      python .agents/skills/lockschedule/scripts/lockschedule_cli.py push-task --title "复习数值分析" --date today --time 20:00 --request-id "na-20261230"
      # 拉取当日任务与日记
      python .agents/skills/lockschedule/scripts/lockschedule_cli.py pull --date today --include-notes --json
-     # 写入 Agent 复盘总结
+     # 写入 Agent 复盘总结（多行内容可用 --stdin）
      python .agents/skills/lockschedule/scripts/lockschedule_cli.py write-summary --date today --agent Codex --text "今日复盘..." --request-id "sum-20261230"
+     Get-Content summary.txt -Raw | python .agents/skills/lockschedule/scripts/lockschedule_cli.py write-summary --date today --agent Codex --stdin --request-id "sum-20261230"
      ```
+
+## 本地开发与真机调试
+
+无需安装 Android Studio：`.tools/`（已加入 `.gitignore`）内置独立无头工具链（JDK 17 + Gradle 8.10.2 + Android SDK 35 + ADB）。Debug 构建使用 `applicationIdSuffix = ".debug"`（应用名 `今日日程 Dev`），可与正式签名包 `今日日程` 同机并存调试。
+
+```powershell
+.\.tools\dev.ps1 status                  # 检查本地工具链与在线 ADB 设备
+.\.tools\dev.ps1 build                   # 本地增量编译 Debug APK
+.\.tools\dev.ps1 install                 # 自动路由 USB/无线 ADB 覆盖安装（加 -Release -SkipBuild 可推正式包）
+.\.tools\dev.ps1 tcpip                   # USB 一键切无线 ADB
+.\.tools\dev.ps1 wireless <ip:port>      # 连接无线 ADB
+.\.tools\dev.ps1 audit -Capture <dir>    # 四维真机体检（版本/服务/内存/帧率/窗口/截屏）
+```
 
 ## 技术栈与目录结构
 
 - **技术栈**：纯 Kotlin、Android Framework Views、Material 3、`SQLiteOpenHelper`、`JobScheduler`、`HttpURLConnection`、`AndroidKeyStore`（无 Compose / Room / Retrofit / 第三方推送 SDK）。
-- **构建发布**：GitHub Actions 自动签名打包，产物上传至 GitHub Releases 并生成 `latest.json`（签名密钥加密存于 GitHub Secrets，不进入代码仓库）。
+- **构建发布**：GitHub Actions 自动签名打包（签名密钥加密存于 GitHub Secrets，不进入代码仓库）。普通推送到 `main` 仅执行编译验证与 Artifact 留档，**仅当推送 `v*` 标签或手动触发 `workflow_dispatch` 时**才正式发布 GitHub Release 与 `latest.json`（不污染线上更新）。
 
 ```text
 lock-schedule/
+├── app/src/debug/     # .debug 开发包配置（今日日程 Dev）
 ├── app/src/main/java/com/spike/lockschedule/
 │   ├── data/          # SQLite v3 迁移、仓库、统一排序逻辑
-│   ├── lockscreen/    # 无障碍玻璃卡片、全屏壁纸锁屏、守护服务
+│   ├── lockscreen/    # 无障碍玻璃卡片、三层玻璃渲染、通知避让监听、全屏壁纸锁屏、守护服务
 │   ├── notification/  # 锁屏通知卡片兜底与广播处理
 │   ├── receiver/      # 午夜刷新与更新后状态恢复
 │   ├── security/      # Android Keystore Token 加密存储

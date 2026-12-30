@@ -267,7 +267,7 @@
                     android:id="@+id/tvTipTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/tip_coloros_title"
+                    android:text="@string/tip_lock_notif_title"
                     android:textColor="@color/accent"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -278,7 +278,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:lineSpacingExtra="2dp"
-                    android:text="@string/tip_coloros_body"
+                    android:text="@string/tip_lock_notif_body"
                     android:textColor="@color/text_primary"
                     android:textSize="12.5sp" />
 
@@ -310,7 +310,7 @@
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:paddingHorizontal="14dp"
-                        android:text="@string/tip_coloros_btn"
+                        android:text="@string/tip_lock_notif_btn"
                         android:textSize="13sp"
                         app:cornerRadius="10dp" />
                 </LinearLayout>

@@ -6,7 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.spike.lockschedule.data.ScheduleRepository
-import com.spike.lockschedule.notification.LockNotificationManager
+import com.spike.lockschedule.lockscreen.LockDisplayCoordinator
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -14,7 +14,7 @@ class MidnightResetReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val repo = ScheduleRepository(context)
         repo.prefs.notifPage = 0
-        LockNotificationManager.refresh(context)
+        LockDisplayCoordinator.sync(context, forceRepost = true)
         scheduleNextMidnight(context)
     }
 

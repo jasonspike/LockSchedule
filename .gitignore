@@ -9,5 +9,9 @@ keystore/
 .lockschedule_cli_cache.db
 .lockschedule_cli_cache.db-journal
 .tools/
+.kotlin/
+__pycache__/
+*.pyc
+.lockschedule/
 .DS_Store
 Thumbs.db

@@ -20,12 +20,15 @@ import androidx.core.content.ContextCompat
 import com.spike.lockschedule.R
 import com.spike.lockschedule.data.ScheduleRepository
 import com.spike.lockschedule.data.TodayItem
-import com.spike.lockschedule.lockscreen.LockOverlayAccessibilityService
+import com.spike.lockschedule.lockscreen.LockDisplayCoordinator
 import com.spike.lockschedule.ui.MainActivity
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.ceil
 
 object LockNotificationManager {
-    const val CHANNEL_ID = "lock_schedule_card_v1"
+    private const val LEGACY_CHANNEL_ID = "lock_schedule_card_v1"
+    const val CHANNEL_ID = "lock_schedule_card_v2"
     const val NOTIFICATION_ID = 1001
     private const val PAGE_SIZE = 4
 
@@ -36,6 +39,10 @@ object LockNotificationManager {
 
     fun ensureChannel(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        // Remove legacy v1 channel so upgraded installs receive non-silent high-visibility defaults.
+        if (nm.getNotificationChannel(LEGACY_CHANNEL_ID) != null) {
+            runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_ID) }
+        }
         if (nm.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
             CHANNEL_ID,
@@ -48,6 +55,7 @@ object LockNotificationManager {
             enableLights(false)
             setShowBadge(false)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setBypassDnd(false)
         }
         nm.createNotificationChannel(channel)
     }
@@ -66,7 +74,8 @@ object LockNotificationManager {
     fun isChannelHealthy(context: Context): Boolean {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val ch = nm.getNotificationChannel(CHANNEL_ID) ?: return false
-        return ch.importance >= NotificationManager.IMPORTANCE_LOW
+        return ch.importance >= NotificationManager.IMPORTANCE_DEFAULT &&
+            ch.lockscreenVisibility != Notification.VISIBILITY_SECRET
     }
 
     fun cancel(context: Context) {
@@ -74,21 +83,17 @@ object LockNotificationManager {
         nm.cancel(NOTIFICATION_ID)
     }
 
-    fun refresh(context: Context) {
-        ensureChannel(context)
+    fun refresh(context: Context, forceRepost: Boolean = false) {
         val repo = ScheduleRepository(context)
         val prefs = repo.prefs
 
-        if (!prefs.lockCardEnabled || !hasNotificationPermission(context)) {
+        if (!prefs.lockCardEnabled) {
             cancel(context)
             return
         }
 
-        // Hide duplicate notification card when an active glass card mode is handling lock screen
-        val modeActive = (prefs.lockDisplayMode == com.spike.lockschedule.data.PrefsStore.MODE_ACCESSIBILITY_OVERLAY &&
-            LockOverlayAccessibilityService.isRunning()) ||
-            prefs.lockDisplayMode == com.spike.lockschedule.data.PrefsStore.MODE_LOCK_ACTIVITY
-        if (modeActive && !prefs.lockCardAllowNotifFallback) {
+        ensureChannel(context)
+        if (!hasNotificationPermission(context)) {
             cancel(context)
             return
         }
@@ -98,7 +103,7 @@ object LockNotificationManager {
         val total = items.size
         val remaining = items.count { !it.isCompleted }
 
-        if (total == 0 || (prefs.autoHideWhenAllDone && remaining == 0)) {
+        if (!LockDisplayCoordinator.hasVisibleLockContent(total, remaining, prefs.autoHideWhenAllDone)) {
             cancel(context)
             return
         }
@@ -120,21 +125,25 @@ object LockNotificationManager {
         )
 
         val privacy = prefs.privacyMode
-        val showSyncBtn = prefs.syncEnabled
+        val motto = if (privacy) "" else prefs.lockCardMotto.trim()
+        val showSyncBtn = prefs.isSyncConfigured(context)
         val collapsed = buildCollapsedView(
-            context, items, remaining, total, privacy, todayStr, contentPendingIntent
+            context, items, remaining, total, privacy, motto, todayStr, contentPendingIntent
         )
         val expanded = buildExpandedView(
-            context, items, remaining, total, currentPage, totalPages, privacy, showSyncBtn, todayStr, contentPendingIntent
+            context, items, remaining, total, currentPage, totalPages, privacy, motto, showSyncBtn, todayStr, contentPendingIntent
         )
 
-        val nextMidnightMs = java.time.LocalDate.now()
+        val nextMidnightMs = LocalDate.now()
             .plusDays(1)
-            .atStartOfDay(java.time.ZoneId.systemDefault())
+            .atStartOfDay(ZoneId.systemDefault())
             .toInstant()
             .toEpochMilli()
         val timeoutMs = (nextMidnightMs - System.currentTimeMillis()).coerceAtLeast(60_000L)
 
+        // Intentionally omit setSilent(true) and use CATEGORY_REMINDER + sortKey="0000"
+        // so OEM lock screens (e.g. ColorOS) keep the card elevated instead of folding it into Silent.
+        // Sound and vibration remain completely off at the NotificationChannel level.
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notif_check)
             .setColor(ContextCompat.getColor(context, R.color.accent))
@@ -144,17 +153,21 @@ object LockNotificationManager {
             .setContentIntent(contentPendingIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setSilent(true)
+            .setWhen(System.currentTimeMillis())
             .setShowWhen(false)
             .setAutoCancel(false)
+            .setSortKey("0000")
             .setTimeoutAfter(timeoutMs)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
 
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         try {
+            if (forceRepost) {
+                nm.cancel(NOTIFICATION_ID)
+            }
             nm.notify(NOTIFICATION_ID, notification)
         } catch (_: SecurityException) {
             // Permission revoked mid-call
@@ -167,13 +180,23 @@ object LockNotificationManager {
         remaining: Int,
         total: Int,
         privacy: Boolean,
+        motto: String,
         todayStr: String,
         openAppPendingIntent: PendingIntent
     ): RemoteViews {
         val rv = RemoteViews(context.packageName, R.layout.notif_schedule_collapsed)
 
+        if (motto.isNotEmpty()) {
+            rv.setViewVisibility(R.id.tv_collapsed_motto, View.VISIBLE)
+            rv.setTextViewText(R.id.tv_collapsed_motto, motto)
+        } else {
+            rv.setViewVisibility(R.id.tv_collapsed_motto, View.GONE)
+        }
+
         if (privacy) {
             rv.setViewVisibility(R.id.btn_collapsed_check, View.GONE)
+            rv.setViewVisibility(R.id.tv_collapsed_time, View.GONE)
+            rv.setViewVisibility(R.id.tv_collapsed_count_pill, View.GONE)
             rv.setTextViewText(
                 R.id.tv_collapsed_title,
                 if (remaining > 0) {
@@ -182,58 +205,66 @@ object LockNotificationManager {
                     context.getString(R.string.notif_header_all_done_short, total)
                 }
             )
+            rv.setTextColor(R.id.tv_collapsed_title, ContextCompat.getColor(context, R.color.notif_text_primary))
             rv.setViewVisibility(R.id.tv_collapsed_subtitle, View.VISIBLE)
             rv.setTextViewText(R.id.tv_collapsed_subtitle, context.getString(R.string.notif_privacy_unlock_hint))
+            rv.setOnClickPendingIntent(R.id.layout_collapsed_text, openAppPendingIntent)
             rv.setImageViewResource(R.id.btn_collapsed_privacy, R.drawable.ic_eye_off)
-            // Unlock required to turn off privacy mode
             rv.setOnClickPendingIntent(R.id.btn_collapsed_privacy, openAppPendingIntent)
-            rv.setOnClickPendingIntent(R.id.layout_collapsed_text, openAppPendingIntent)
             return rv
-        }
-
-        val next = items.firstOrNull { !it.isCompleted }
-        if (next != null) {
-            rv.setViewVisibility(R.id.btn_collapsed_check, View.VISIBLE)
-            rv.setImageViewResource(R.id.btn_collapsed_check, R.drawable.ic_circle_outline)
-            rv.setTextViewText(R.id.tv_collapsed_title, next.title)
-
-            val metaParts = mutableListOf<String>()
-            if (next.timeLabel.isNotEmpty()) metaParts.add(next.timeLabel)
-            if (remaining > 1) metaParts.add(context.getString(R.string.notif_remaining_short, remaining))
-            if (metaParts.isNotEmpty()) {
-                rv.setViewVisibility(R.id.tv_collapsed_subtitle, View.VISIBLE)
-                rv.setTextViewText(R.id.tv_collapsed_subtitle, metaParts.joinToString(" · "))
-            } else {
-                rv.setViewVisibility(R.id.tv_collapsed_subtitle, View.GONE)
-            }
-
-            rv.setOnClickPendingIntent(
-                R.id.btn_collapsed_check,
-                actionPendingIntent(
-                    context = context,
-                    actionName = NotificationActionReceiver.ACTION_COMPLETE_ITEM,
-                    todayStr = todayStr,
-                    itemKey = next.key,
-                    requestCode = 400
-                )
-            )
-            rv.setOnClickPendingIntent(R.id.layout_collapsed_text, openAppPendingIntent)
-        } else {
-            rv.setViewVisibility(R.id.btn_collapsed_check, View.GONE)
-            rv.setTextViewText(
-                R.id.tv_collapsed_title,
-                context.getString(R.string.notif_header_all_done_short, total)
-            )
-            rv.setViewVisibility(R.id.tv_collapsed_subtitle, View.VISIBLE)
-            rv.setTextViewText(R.id.tv_collapsed_subtitle, context.getString(R.string.notif_all_done_sub))
-            rv.setOnClickPendingIntent(R.id.layout_collapsed_text, openAppPendingIntent)
         }
 
         rv.setImageViewResource(R.id.btn_collapsed_privacy, R.drawable.ic_eye)
         rv.setOnClickPendingIntent(
             R.id.btn_collapsed_privacy,
-            actionPendingIntent(context, NotificationActionReceiver.ACTION_ENABLE_PRIVACY, todayStr, "privacy", 201)
+            actionPendingIntent(context, NotificationActionReceiver.ACTION_ENABLE_PRIVACY, todayStr, "privacy_collapsed", 202)
         )
+        rv.setOnClickPendingIntent(R.id.layout_collapsed_text, openAppPendingIntent)
+
+        val firstPending = items.firstOrNull { !it.isCompleted }
+        if (firstPending != null) {
+            rv.setViewVisibility(R.id.btn_collapsed_check, View.VISIBLE)
+            rv.setImageViewResource(R.id.btn_collapsed_check, R.drawable.ic_circle_outline)
+            rv.setOnClickPendingIntent(
+                R.id.btn_collapsed_check,
+                actionPendingIntent(
+                    context,
+                    NotificationActionReceiver.ACTION_COMPLETE_ITEM,
+                    todayStr,
+                    firstPending.key,
+                    220
+                )
+            )
+            rv.setTextViewText(R.id.tv_collapsed_title, firstPending.title)
+            rv.setTextColor(R.id.tv_collapsed_title, ContextCompat.getColor(context, R.color.notif_text_primary))
+
+            if (firstPending.timeLabel.isNotBlank()) {
+                rv.setViewVisibility(R.id.tv_collapsed_time, View.VISIBLE)
+                rv.setTextViewText(R.id.tv_collapsed_time, firstPending.timeLabel)
+            } else {
+                rv.setViewVisibility(R.id.tv_collapsed_time, View.GONE)
+            }
+
+            if (remaining > 1) {
+                rv.setViewVisibility(R.id.tv_collapsed_count_pill, View.VISIBLE)
+                rv.setTextViewText(R.id.tv_collapsed_count_pill, "+${remaining - 1}")
+            } else {
+                rv.setViewVisibility(R.id.tv_collapsed_count_pill, View.GONE)
+            }
+
+            rv.setViewVisibility(R.id.tv_collapsed_subtitle, View.GONE)
+        } else {
+            rv.setViewVisibility(R.id.btn_collapsed_check, View.VISIBLE)
+            rv.setImageViewResource(R.id.btn_collapsed_check, R.drawable.ic_check_circle_filled)
+            rv.setOnClickPendingIntent(R.id.btn_collapsed_check, openAppPendingIntent)
+            rv.setTextViewText(R.id.tv_collapsed_title, context.getString(R.string.notif_header_all_done_short, total))
+            rv.setTextColor(R.id.tv_collapsed_title, ContextCompat.getColor(context, R.color.done_green))
+            rv.setViewVisibility(R.id.tv_collapsed_time, View.GONE)
+            rv.setViewVisibility(R.id.tv_collapsed_count_pill, View.GONE)
+            rv.setViewVisibility(R.id.tv_collapsed_subtitle, View.VISIBLE)
+            rv.setTextViewText(R.id.tv_collapsed_subtitle, context.getString(R.string.notif_all_done_sub))
+        }
+
         return rv
     }
 
@@ -245,18 +276,42 @@ object LockNotificationManager {
         page: Int,
         totalPages: Int,
         privacy: Boolean,
+        motto: String,
         showSyncBtn: Boolean,
         todayStr: String,
         openAppPendingIntent: PendingIntent
     ): RemoteViews {
         val rv = RemoteViews(context.packageName, R.layout.notif_schedule_expanded)
         val done = total - remaining
-        val header = if (remaining > 0) {
-            context.getString(R.string.notif_expanded_header, remaining, done, total)
+        val progressPercent = if (total > 0) ((done * 100f) / total).toInt().coerceIn(0, 100) else 0
+
+        if (motto.isNotEmpty()) {
+            rv.setViewVisibility(R.id.tv_expanded_motto, View.VISIBLE)
+            rv.setTextViewText(R.id.tv_expanded_motto, motto)
+        } else {
+            rv.setViewVisibility(R.id.tv_expanded_motto, View.GONE)
+        }
+
+        val headerText = if (remaining > 0) {
+            context.getString(R.string.notif_expanded_header_clean, remaining)
         } else {
             context.getString(R.string.notif_header_all_done_short, total)
         }
-        rv.setTextViewText(R.id.tv_expanded_header, header)
+        rv.setTextViewText(R.id.tv_expanded_header, headerText)
+        rv.setTextColor(
+            R.id.tv_expanded_header,
+            ContextCompat.getColor(context, if (remaining == 0) R.color.done_green else R.color.notif_text_muted)
+        )
+
+        if (total > 0) {
+            rv.setViewVisibility(R.id.tv_expanded_fraction, View.VISIBLE)
+            rv.setTextViewText(R.id.tv_expanded_fraction, "$done/$total")
+        } else {
+            rv.setViewVisibility(R.id.tv_expanded_fraction, View.GONE)
+        }
+
+        rv.setProgressBar(R.id.pb_notif_progress, 100, progressPercent, false)
+
         if (showSyncBtn) {
             rv.setViewVisibility(R.id.btn_notif_sync, View.VISIBLE)
             rv.setOnClickPendingIntent(
@@ -266,57 +321,53 @@ object LockNotificationManager {
         } else {
             rv.setViewVisibility(R.id.btn_notif_sync, View.GONE)
         }
-        rv.setImageViewResource(
-            R.id.btn_privacy,
-            if (privacy) R.drawable.ic_eye_off else R.drawable.ic_eye
-        )
-        rv.setOnClickPendingIntent(
-            R.id.btn_privacy,
-            if (privacy) {
-                openAppPendingIntent
-            } else {
-                actionPendingIntent(context, NotificationActionReceiver.ACTION_ENABLE_PRIVACY, todayStr, "privacy", 202)
-            }
-        )
 
         if (privacy) {
-            rv.setViewVisibility(R.id.layout_rows, View.GONE)
-            rv.setViewVisibility(R.id.layout_pager, View.GONE)
+            rv.setImageViewResource(R.id.btn_privacy, R.drawable.ic_eye_off)
+            rv.setOnClickPendingIntent(R.id.btn_privacy, openAppPendingIntent)
             rv.setViewVisibility(R.id.tv_privacy_placeholder, View.VISIBLE)
             rv.setOnClickPendingIntent(R.id.tv_privacy_placeholder, openAppPendingIntent)
+            rv.setViewVisibility(R.id.layout_rows, View.GONE)
+            rv.setViewVisibility(R.id.layout_pager, View.GONE)
             return rv
         }
 
+        rv.setImageViewResource(R.id.btn_privacy, R.drawable.ic_eye)
+        rv.setOnClickPendingIntent(
+            R.id.btn_privacy,
+            actionPendingIntent(context, NotificationActionReceiver.ACTION_ENABLE_PRIVACY, todayStr, "privacy_expanded", 201)
+        )
         rv.setViewVisibility(R.id.tv_privacy_placeholder, View.GONE)
         rv.setViewVisibility(R.id.layout_rows, View.VISIBLE)
 
         val start = page * PAGE_SIZE
-        val slice = items.subList(start, minOf(start + PAGE_SIZE, items.size))
-        val textPrimary = ContextCompat.getColor(context, R.color.notif_text_primary)
-        val textMuted = ContextCompat.getColor(context, R.color.notif_text_muted)
+        val pageItems = items.drop(start).take(PAGE_SIZE)
+
+        val primaryColor = ContextCompat.getColor(context, R.color.notif_text_primary)
+        val mutedColor = ContextCompat.getColor(context, R.color.notif_text_muted)
 
         for (i in 0 until PAGE_SIZE) {
-            if (i < slice.size) {
-                val item = slice[i]
+            if (i < pageItems.size) {
+                val item = pageItems[i]
                 rv.setViewVisibility(ROW_IDS[i], View.VISIBLE)
                 rv.setImageViewResource(
                     CHECK_IDS[i],
                     if (item.isCompleted) R.drawable.ic_check_circle_filled else R.drawable.ic_circle_outline
                 )
-                val styledTitle: CharSequence = if (item.isCompleted) {
-                    SpannableString(item.title).apply {
+                if (item.isCompleted) {
+                    val span = SpannableString(item.title).apply {
                         setSpan(StrikethroughSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     }
+                    rv.setTextViewText(TITLE_IDS[i], span)
+                    rv.setTextColor(TITLE_IDS[i], mutedColor)
                 } else {
-                    item.title
+                    rv.setTextViewText(TITLE_IDS[i], item.title)
+                    rv.setTextColor(TITLE_IDS[i], primaryColor)
                 }
-                rv.setTextViewText(TITLE_IDS[i], styledTitle)
-                rv.setTextColor(TITLE_IDS[i], if (item.isCompleted) textMuted else textPrimary)
 
-                if (item.timeLabel.isNotEmpty()) {
+                if (item.timeLabel.isNotBlank()) {
                     rv.setViewVisibility(TIME_IDS[i], View.VISIBLE)
                     rv.setTextViewText(TIME_IDS[i], item.timeLabel)
-                    rv.setTextColor(TIME_IDS[i], textMuted)
                 } else {
                     rv.setViewVisibility(TIME_IDS[i], View.GONE)
                 }
@@ -324,11 +375,11 @@ object LockNotificationManager {
                 rv.setOnClickPendingIntent(
                     ROW_IDS[i],
                     actionPendingIntent(
-                        context = context,
-                        actionName = NotificationActionReceiver.ACTION_TOGGLE_ITEM,
-                        todayStr = todayStr,
-                        itemKey = item.key,
-                        requestCode = 300 + i
+                        context,
+                        NotificationActionReceiver.ACTION_TOGGLE_ITEM,
+                        todayStr,
+                        item.key,
+                        300 + start + i
                     )
                 )
             } else {

@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.spike.lockschedule.data.ScheduleRepository
+import com.spike.lockschedule.lockscreen.LockDisplayCoordinator
 import com.spike.lockschedule.sync.SyncScheduler
 
 class NotificationActionReceiver : BroadcastReceiver() {
@@ -15,15 +16,21 @@ class NotificationActionReceiver : BroadcastReceiver() {
         val intentDate = intent.getStringExtra(EXTRA_TARGET_DATE)
 
         if (action == ACTION_SYNC_NOW) {
-            // Never perform HTTP inside BroadcastReceiver; schedule immediate JobScheduler sync
+            // Never perform HTTP inside BroadcastReceiver; schedule immediate JobScheduler sync.
             SyncScheduler.schedulePendingUpload(context, delayMs = 0L)
             return
         }
 
-        // Guard against stale notifications left over from a previous day
+        val isWidgetToggle = action == ACTION_WIDGET_TOGGLE_ITEM
+        if (!isWidgetToggle && !prefs.lockCardEnabled) {
+            LockDisplayCoordinator.revokeAll(context)
+            return
+        }
+
+        // Guard against stale notifications/widgets left over from a previous day.
         if (intentDate != null && intentDate != todayStr) {
             prefs.notifPage = 0
-            LockNotificationManager.refresh(context)
+            LockDisplayCoordinator.sync(context)
             notifyUi(context)
             return
         }
@@ -40,7 +47,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 repo.completeItemByKey(key, todayStr)
                 mutated = true
             }
-            ACTION_TOGGLE_ITEM -> {
+            ACTION_TOGGLE_ITEM, ACTION_WIDGET_TOGGLE_ITEM -> {
                 val key = intent.getStringExtra(EXTRA_ITEM_KEY) ?: return
                 val item = repo.loadTodayItems().firstOrNull { it.key == key }
                 if (item != null) {
@@ -62,7 +69,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
             else -> return
         }
 
-        LockNotificationManager.refresh(context)
+        LockDisplayCoordinator.sync(context)
         notifyUi(context)
 
         if (mutated) {
@@ -80,6 +87,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_COMPLETE_ITEM = "com.spike.lockschedule.ACTION_COMPLETE_ITEM"
         const val ACTION_TOGGLE_ITEM = "com.spike.lockschedule.ACTION_TOGGLE_ITEM"
+        const val ACTION_WIDGET_TOGGLE_ITEM = "com.spike.lockschedule.ACTION_WIDGET_TOGGLE_ITEM"
         const val ACTION_ENABLE_PRIVACY = "com.spike.lockschedule.ACTION_ENABLE_PRIVACY"
         const val ACTION_PREV_PAGE = "com.spike.lockschedule.ACTION_PREV_PAGE"
         const val ACTION_NEXT_PAGE = "com.spike.lockschedule.ACTION_NEXT_PAGE"

@@ -5,7 +5,6 @@ import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Context
 import com.spike.lockschedule.data.PrefsStore
-import com.spike.lockschedule.security.TokenStore
 
 object SyncScheduler {
     private const val JOB_PERIODIC_SYNC = 2001
@@ -14,7 +13,7 @@ object SyncScheduler {
     fun updatePeriodicSchedule(context: Context) {
         val prefs = PrefsStore(context)
         val js = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
-        if (!prefs.syncEnabled || !TokenStore.hasToken(context) || prefs.syncIntervalMinutes <= 0) {
+        if (!prefs.isSyncConfigured(context) || prefs.syncIntervalMinutes <= 0) {
             js.cancel(JOB_PERIODIC_SYNC)
             return
         }
@@ -28,15 +27,22 @@ object SyncScheduler {
         runCatching { js.schedule(info) }
     }
 
-    fun schedulePendingUpload(context: Context, delayMs: Long = 12_000L) {
+    fun schedulePendingUpload(context: Context, delayMs: Long = -1L) {
         val prefs = PrefsStore(context)
-        if (!prefs.syncEnabled || !TokenStore.hasToken(context)) return
+        if (!prefs.isSyncConfigured(context)) return
+        val effectiveDelay = if (delayMs >= 0L) {
+            delayMs
+        } else if (prefs.syncTransportMode == PrefsStore.SYNC_MODE_BRIDGE) {
+            2_500L
+        } else {
+            12_000L
+        }
         val js = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
         val component = ComponentName(context, SyncJobService::class.java)
         val info = JobInfo.Builder(JOB_UPLOAD_PENDING, component)
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-            .setMinimumLatency(delayMs.coerceAtLeast(0L))
-            .setOverrideDeadline((delayMs + 5 * 60_000L).coerceAtLeast(60_000L))
+            .setMinimumLatency(effectiveDelay)
+            .setOverrideDeadline((effectiveDelay + 5 * 60_000L).coerceAtLeast(60_000L))
             .build()
         runCatching { js.schedule(info) }
     }

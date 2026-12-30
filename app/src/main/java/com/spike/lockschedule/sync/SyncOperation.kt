@@ -1,5 +1,6 @@
 package com.spike.lockschedule.sync
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
@@ -28,40 +29,54 @@ data class SyncOperation(
     }
 
     companion object {
-        const val PROTOCOL_VERSION = 1
-        const val ACTOR_PHONE = "oppo-find-x8s"
+        const val PROTOCOL_VERSION = SyncProtocol.PROTOCOL_VERSION
+        const val ACTOR_PHONE = SyncProtocol.ACTOR_PHONE
 
-        const val TYPE_TASK_CREATE = "task.create"
-        const val TYPE_TASK_PATCH = "task.patch"
-        const val TYPE_TASK_ARCHIVE = "task.archive"
-        const val TYPE_TASK_RESTORE = "task.restore"
-        const val TYPE_COMPLETION_SET = "completion.set"
-        const val TYPE_NOTE_SET = "note.set"
-        const val TYPE_SUMMARY_SET = "summary.set"
+        const val TYPE_TASK_CREATE = SyncProtocol.TYPE_TASK_CREATE
+        const val TYPE_TASK_PATCH = SyncProtocol.TYPE_TASK_PATCH
+        const val TYPE_TASK_ARCHIVE = SyncProtocol.TYPE_TASK_ARCHIVE
+        const val TYPE_TASK_RESTORE = SyncProtocol.TYPE_TASK_RESTORE
+        const val TYPE_COMPLETION_SET = SyncProtocol.TYPE_COMPLETION_SET
+        const val TYPE_NOTE_SET = SyncProtocol.TYPE_NOTE_SET
+        const val TYPE_SUMMARY_SET = SyncProtocol.TYPE_SUMMARY_SET
 
         fun newOpId(): String = UUID.randomUUID().toString()
 
         fun fromJsonLine(line: String): SyncOperation? {
-            val trimmed = line.trim()
-            if (trimmed.isEmpty()) return null
-            return try {
-                val obj = JSONObject(trimmed)
-                val opId = obj.optString("op_id", "")
-                val type = obj.optString("type", "")
-                if (opId.isEmpty() || type.isEmpty()) return null
-                SyncOperation(
-                    opId = opId,
-                    v = obj.optInt("v", PROTOCOL_VERSION),
-                    actor = obj.optString("actor", "unknown"),
-                    type = type,
-                    at = obj.optLong("at", 0L),
-                    taskId = obj.optString("task_id", "").ifEmpty { null },
-                    date = obj.optString("date", "").ifEmpty { null },
-                    data = obj.optJSONObject("data") ?: JSONObject()
-                )
-            } catch (_: Exception) {
-                null
+            return SyncProtocol.validateOperationLine(line).getOrNull()?.let { fromParsedOp(it) }
+        }
+
+        fun fromParsedOp(op: ParsedSyncOp): SyncOperation {
+            return SyncOperation(
+                opId = op.opId,
+                v = op.v,
+                actor = op.actor,
+                type = op.type,
+                at = op.at,
+                taskId = op.taskId,
+                date = op.date,
+                data = toJsonObject(op.data)
+            )
+        }
+
+        private fun toJsonObject(map: Map<String, JsonValue>): JSONObject {
+            val obj = JSONObject()
+            for ((k, v) in map) {
+                obj.put(k, toJsonAny(v))
             }
+            return obj
+        }
+
+        private fun toJsonAny(value: JsonValue): Any = when (value) {
+            is JsonValue.Obj -> toJsonObject(value.entries)
+            is JsonValue.Arr -> JSONArray().apply {
+                for (item in value.items) put(toJsonAny(item))
+            }
+            is JsonValue.Str -> value.value
+            is JsonValue.IntNum -> value.value
+            is JsonValue.DecNum -> value.raw.toDoubleOrNull()?.takeIf { it.isFinite() } ?: JSONObject.NULL
+            is JsonValue.Bool -> value.value
+            is JsonValue.Null -> JSONObject.NULL
         }
     }
 }

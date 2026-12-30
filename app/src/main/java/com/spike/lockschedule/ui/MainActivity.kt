@@ -34,13 +34,11 @@ import com.spike.lockschedule.data.ScheduleListRow
 import com.spike.lockschedule.data.ScheduleRepository
 import com.spike.lockschedule.data.TodayItem
 import com.spike.lockschedule.databinding.ActivityMainBinding
-import com.spike.lockschedule.lockscreen.LockOverlayAccessibilityService
-import com.spike.lockschedule.lockscreen.LockScreenMonitorService
+import com.spike.lockschedule.lockscreen.LockDisplayCoordinator
 import com.spike.lockschedule.notification.LockNotificationManager
 import com.spike.lockschedule.notification.NotificationActionReceiver
 import com.spike.lockschedule.receiver.MidnightResetReceiver
 import com.spike.lockschedule.data.PrefsStore
-import com.spike.lockschedule.security.TokenStore
 import com.spike.lockschedule.sync.SyncEngine
 import com.spike.lockschedule.sync.SyncScheduler
 import com.spike.lockschedule.update.ReleaseInfo
@@ -70,7 +68,7 @@ class MainActivity : AppCompatActivity() {
 
     private val archivedUndoBatch = mutableListOf<LocalTask>()
     private var hasCheckedUpdateThisSession = false
-    private var hasAutoSyncedThisSession = false
+    private var lastAutoSyncAttemptAt = 0L
     private var isSyncRunning = false
     private var pendingInstallApkPath: String? = null
 
@@ -108,11 +106,16 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            LockNotificationManager.refresh(this)
-            updateColorOsBanner()
-            Snackbar.make(binding.root, R.string.msg_notif_enabled, Snackbar.LENGTH_SHORT).show()
+            LockDisplayCoordinator.sync(this, forceRepost = true)
+            updateLockBanner()
+            val msg = if (repo.prefs.lockCardEnabled) {
+                getString(R.string.msg_notif_enabled)
+            } else {
+                "已开启通知权限（锁屏总开关仍为关闭）"
+            }
+            Snackbar.make(binding.root, msg, Snackbar.LENGTH_SHORT).show()
         } else {
-            updateColorOsBanner()
+            updateLockBanner()
             Snackbar.make(binding.root, R.string.msg_notif_denied, Snackbar.LENGTH_LONG)
                 .setAction(R.string.action_go_settings) { openNotificationChannelSettings() }
                 .show()
@@ -141,7 +144,7 @@ class MainActivity : AppCompatActivity() {
         repo = ScheduleRepository(this)
         LockNotificationManager.ensureChannel(this)
         MidnightResetReceiver.scheduleNextMidnight(this)
-        com.spike.lockschedule.lockscreen.LockScreenMonitorService.syncState(this)
+        LockDisplayCoordinator.sync(this, forceRepost = false)
         SyncScheduler.updatePeriodicSchedule(this)
         UpdateManager.cleanupOldApks(this)
 
@@ -168,8 +171,12 @@ class MainActivity : AppCompatActivity() {
         setupRecyclerView()
         setupActions()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            !LockNotificationManager.hasNotificationPermission(this)
+        if (LockDisplayCoordinator.shouldRequestNotificationPermissionOnLaunch(
+                masterEnabled = repo.prefs.lockCardEnabled,
+                sdkInt = Build.VERSION.SDK_INT,
+                tiramisuSdkInt = Build.VERSION_CODES.TIRAMISU,
+                hasNotificationPermission = LockNotificationManager.hasNotificationPermission(this)
+            )
         ) {
             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -218,7 +225,8 @@ class MainActivity : AppCompatActivity() {
             setupDateHeader()
             MidnightResetReceiver.scheduleNextMidnight(this)
         }
-        val shouldRegroup = !hasSessionOrder || leftAppInStop || dateChanged
+        val returningFromStop = leftAppInStop
+        val shouldRegroup = !hasSessionOrder || returningFromStop || dateChanged
         leftAppInStop = false
         refreshUi(syncNotification = true, regroup = shouldRegroup)
 
@@ -227,10 +235,12 @@ class MainActivity : AppCompatActivity() {
             pendingInstallApkPath = null
             launchApkInstaller(File(pendingPath))
         } else {
-            if (!hasAutoSyncedThisSession && repo.prefs.syncEnabled &&
-                repo.prefs.syncIntervalMinutes != 0 && TokenStore.hasToken(this)
+            val nowMs = System.currentTimeMillis()
+            if (repo.prefs.isSyncConfigured(this) &&
+                repo.prefs.syncIntervalMinutes != 0 &&
+                nowMs - lastAutoSyncAttemptAt >= 20_000L
             ) {
-                hasAutoSyncedThisSession = true
+                lastAutoSyncAttemptAt = nowMs
                 runSync(manual = false)
             }
             if (!hasCheckedUpdateThisSession && UpdateManager.shouldAutoCheck(repo.prefs)) {
@@ -523,7 +533,7 @@ class MainActivity : AppCompatActivity() {
         binding.layoutDateCenter.setOnClickListener { openDatePicker() }
 
         binding.btnSync.setOnClickListener {
-            if (!repo.prefs.syncEnabled || !TokenStore.hasToken(this)) {
+            if (!repo.prefs.isSyncConfigured(this)) {
                 Snackbar.make(binding.root, R.string.sync_not_configured, Snackbar.LENGTH_SHORT)
                     .setAction(R.string.action_go_settings) { openSyncSettings() }
                     .show()
@@ -549,10 +559,14 @@ class MainActivity : AppCompatActivity() {
                 },
                 onOpenNotifSettings = { openNotificationChannelSettings() },
                 onRefreshNow = {
-                    LockNotificationManager.refresh(this)
-                    Snackbar.make(binding.root, R.string.msg_refreshed, Snackbar.LENGTH_SHORT).show()
+                    if (repo.prefs.lockCardEnabled) {
+                        LockDisplayCoordinator.sync(this, forceRepost = true)
+                        Snackbar.make(binding.root, R.string.msg_refreshed, Snackbar.LENGTH_SHORT).show()
+                    } else {
+                        LockDisplayCoordinator.revokeAll(this)
+                        Snackbar.make(binding.root, "锁屏总开关已关闭，已保持隐藏", Snackbar.LENGTH_SHORT).show()
+                    }
                 },
-                onOpenLockMode = { openLockModeSettings() },
                 onOpenSyncSettings = { openSyncSettings() },
                 onCheckUpdateNow = { checkForUpdates(manual = true) },
                 onMessage = { resId ->
@@ -598,20 +612,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnTipOpenSettings.setOnClickListener {
+            if (!repo.prefs.lockCardEnabled) {
+                updateLockBanner()
+                return@setOnClickListener
+            }
             val needsPerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 !LockNotificationManager.hasNotificationPermission(this)
-            val needsA11y = repo.prefs.lockDisplayMode == PrefsStore.MODE_ACCESSIBILITY_OVERLAY &&
-                !LockOverlayAccessibilityService.isRunning()
-            when {
-                needsPerm -> notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                needsA11y -> runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                else -> openNotificationChannelSettings()
+            if (needsPerm) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                openNotificationChannelSettings()
             }
         }
 
         binding.btnTipDismiss.setOnClickListener {
-            repo.prefs.colorOsTipDismissed = true
-            updateColorOsBanner()
+            repo.prefs.lockNotifTipDismissed = true
+            updateLockBanner()
         }
     }
 
@@ -625,13 +641,6 @@ class MainActivity : AppCompatActivity() {
             selectedDate.monthValue - 1,
             selectedDate.dayOfMonth
         ).show()
-    }
-
-    private fun openLockModeSettings() {
-        LockModeBottomSheet { msg ->
-            Snackbar.make(binding.root, msg, Snackbar.LENGTH_SHORT).show()
-            updateColorOsBanner()
-        }.show(supportFragmentManager, "lock_mode")
     }
 
     private fun openSyncSettings() {
@@ -741,7 +750,10 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun refreshUi(syncNotification: Boolean, regroup: Boolean) {
+    private fun refreshUi(
+        syncNotification: Boolean,
+        regroup: Boolean
+    ) {
         val items = repo.loadItemsForDate(selectedDate)
         val itemMap = items.associateBy { it.key }
         val isToday = selectedDate == lastKnownToday
@@ -793,7 +805,7 @@ class MainActivity : AppCompatActivity() {
         binding.rvTasks.visibility = View.VISIBLE
         adapter.submitList(rows)
         updateProgressCard(items, isToday, isFuture)
-        updateColorOsBanner()
+        updateLockBanner()
 
         binding.btnPrivacy.setImageResource(
             if (repo.prefs.privacyMode) R.drawable.ic_eye_off else R.drawable.ic_eye
@@ -801,7 +813,7 @@ class MainActivity : AppCompatActivity() {
 
         // Lock screen ALWAYS reflects real today (never selectedDate!)
         if (syncNotification) {
-            LockNotificationManager.refresh(this)
+            LockDisplayCoordinator.sync(this, forceRepost = false)
         }
     }
 
@@ -850,7 +862,11 @@ class MainActivity : AppCompatActivity() {
             binding.tvProgressSub.text = getString(R.string.progress_history_sub, done, total)
         } else if (isAllDone) {
             binding.tvProgressTitle.setText(R.string.progress_all_done_title)
-            binding.tvProgressSub.text = getString(R.string.progress_all_done_sub, total)
+            binding.tvProgressSub.text = if (repo.prefs.lockCardEnabled) {
+                getString(R.string.progress_all_done_sub, total)
+            } else {
+                "今天的 $total 项已完成，锁屏卡片已关闭"
+            }
         } else {
             binding.tvProgressTitle.setText(R.string.progress_active_title)
             binding.tvProgressSub.text = getString(R.string.progress_remaining_sub, remaining)
@@ -884,31 +900,31 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun updateColorOsBanner() {
-        val needsPerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            !LockNotificationManager.hasNotificationPermission(this)
-        val needsA11y = repo.prefs.lockDisplayMode == PrefsStore.MODE_ACCESSIBILITY_OVERLAY &&
-            !LockOverlayAccessibilityService.isRunning()
-        if (needsPerm) {
-            binding.cardTip.visibility = View.VISIBLE
-            binding.tvTipTitle.setText(R.string.tip_perm_title)
-            binding.tvTipBody.setText(R.string.tip_perm_body)
-            binding.btnTipOpenSettings.setText(R.string.tip_perm_btn)
-            binding.btnTipDismiss.visibility = View.GONE
-        } else if (needsA11y) {
-            binding.cardTip.visibility = View.VISIBLE
-            binding.tvTipTitle.setText(R.string.tip_a11y_stopped_title)
-            binding.tvTipBody.setText(R.string.tip_a11y_stopped_body)
-            binding.btnTipOpenSettings.setText(R.string.tip_a11y_stopped_btn)
-            binding.btnTipDismiss.visibility = View.GONE
-        } else if (!repo.prefs.colorOsTipDismissed) {
-            binding.cardTip.visibility = View.VISIBLE
-            binding.tvTipTitle.setText(R.string.tip_coloros_title)
-            binding.tvTipBody.setText(R.string.tip_coloros_body)
-            binding.btnTipOpenSettings.setText(R.string.tip_coloros_btn)
-            binding.btnTipDismiss.visibility = View.VISIBLE
-        } else {
-            binding.cardTip.visibility = View.GONE
+    private fun updateLockBanner() {
+        val bannerState = LockDisplayCoordinator.resolveBannerState(
+            masterEnabled = repo.prefs.lockCardEnabled,
+            needsNotificationPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !LockNotificationManager.hasNotificationPermission(this),
+            tipDismissed = repo.prefs.lockNotifTipDismissed
+        )
+        when (bannerState) {
+            LockDisplayCoordinator.BannerState.NEEDS_NOTIFICATION_PERMISSION -> {
+                binding.cardTip.visibility = View.VISIBLE
+                binding.tvTipTitle.setText(R.string.tip_perm_title)
+                binding.tvTipBody.setText(R.string.tip_perm_body)
+                binding.btnTipOpenSettings.setText(R.string.tip_perm_btn)
+                binding.btnTipDismiss.visibility = View.GONE
+            }
+            LockDisplayCoordinator.BannerState.LOCK_NOTIF_TIP -> {
+                binding.cardTip.visibility = View.VISIBLE
+                binding.tvTipTitle.setText(R.string.tip_lock_notif_title)
+                binding.tvTipBody.setText(R.string.tip_lock_notif_body)
+                binding.btnTipOpenSettings.setText(R.string.tip_lock_notif_btn)
+                binding.btnTipDismiss.visibility = View.VISIBLE
+            }
+            LockDisplayCoordinator.BannerState.HIDDEN -> {
+                binding.cardTip.visibility = View.GONE
+            }
         }
     }
 

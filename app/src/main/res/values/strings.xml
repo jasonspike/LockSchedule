@@ -2,15 +2,24 @@
 <resources>
     <string name="app_name">今日日程</string>
     <string name="notif_channel_name">锁屏今日日程</string>
-    <string name="notif_channel_desc">在锁屏界面展示今日待办日程，并支持免解锁直接勾选</string>
+    <string name="notif_channel_desc">在锁屏界面即时展示今日待办日程，静音无振动，免解锁直接勾选</string>
 
     <string name="notif_remaining_short">余 %1$d 项</string>
     <string name="notif_expanded_header">还剩 %1$d 项 · %2$d/%3$d</string>
+    <string name="notif_expanded_header_clean">今日日程 · 还剩 %1$d 项</string>
     <string name="notif_header_all_done_short">全部完成（%1$d/%1$d）</string>
     <string name="notif_privacy_title_remaining">还有 %1$d 项待办</string>
     <string name="notif_privacy_unlock_hint">点击解锁后查看</string>
     <string name="notif_privacy_placeholder">隐私保护已开启\n点击此处解锁后查看今日日程</string>
     <string name="notif_all_done_sub">辛苦了，明天见</string>
+
+    <string name="widget_label">今日日程卡片</string>
+    <string name="widget_description">在桌面直接查看并勾选今日日程，零额外权限、低功耗</string>
+    <string name="widget_count_empty">今日轻松</string>
+    <string name="widget_count_done">已完成</string>
+    <string name="widget_count_remaining">余 %1$d 项</string>
+    <string name="widget_empty">今天暂无日程，点击右上角添加</string>
+    <string name="widget_privacy">隐私保护已开启 · 打开应用查看</string>
 
     <string name="progress_active_title">今日进度</string>
     <string name="progress_remaining_sub">还剩 %1$d 项待完成</string>
@@ -44,37 +53,45 @@
     <string name="tag_calendar">日历</string>
 
     <string name="tip_perm_title">需要开启通知权限</string>
-    <string name="tip_perm_body">锁屏卡片依赖系统通知机制，无需后台常驻，几乎不耗电。</string>
+    <string name="tip_perm_body">锁屏卡片使用系统原生通知，无需无障碍、无需后台常驻，几乎不耗电。</string>
     <string name="tip_perm_btn">开启通知权限</string>
 
-    <string name="tip_coloros_title">OPPO Find X8s 锁屏小贴士</string>
-    <string name="tip_coloros_body">进入通知设置，勾选「锁屏」并打开「置顶通知」，锁屏上即可一眼看到并直接点圆圈勾选。</string>
-    <string name="tip_coloros_btn">打开通知设置</string>
+    <string name="tip_lock_notif_title">锁屏秒显小贴士</string>
+    <string name="tip_lock_notif_body">点击进入「锁屏今日日程」频道设置，确认已勾选「锁屏」并开启「置顶通知」（保持静音无振动），锁屏亮屏即现、解锁零残留。</string>
+    <string name="tip_lock_notif_btn">打开频道设置</string>
     <string name="tip_dismiss">知道了</string>
 
     <string name="settings_title">锁屏与同步设置</string>
     <string name="diag_perm_ok">通知权限：已开启</string>
     <string name="diag_perm_missing">通知权限：未开启</string>
     <string name="diag_channel_ok">锁屏频道：正常</string>
-    <string name="diag_channel_muted">锁屏频道：已关闭或受限</string>
+    <string name="diag_channel_muted">锁屏频道：受限或已隐藏</string>
+    <string name="diag_master_off">锁屏总开关：已关闭</string>
+    <string name="diag_widget_active">桌面小组件不受影响</string>
     <string name="setting_lock_card">在锁屏显示今日日程卡片</string>
-    <string name="setting_lock_card_sub">关闭后立即隐藏锁屏通知卡片</string>
+    <string name="setting_lock_card_sub">原生通知卡片 · 零无障碍权限 · 解锁无痕消失</string>
     <string name="setting_auto_hide">全部完成后自动隐藏卡片</string>
     <string name="setting_auto_hide_sub">勾完最后一项，还你干净锁屏</string>
     <string name="setting_privacy">隐私遮蔽模式</string>
-    <string name="setting_privacy_sub">在锁屏隐藏标题，点击需解锁才能恢复显示</string>
-    <string name="setting_calendar">同步 OPPO 系统日历</string>
+    <string name="setting_privacy_sub">在锁屏与桌面小组件隐藏标题，打开应用查看</string>
+    <string name="setting_calendar">同步系统日历</string>
     <string name="setting_calendar_sub">只读今日日程，勾选状态仅存本地</string>
-    <string name="btn_open_notif_settings">OPPO 锁屏通知详情设置</string>
-    <string name="btn_refresh_card">立即刷新锁屏卡片</string>
+    <string name="btn_edit_motto">锁屏与桌面座右铭（可选）</string>
+    <string name="motto_dialog_title">锁屏与桌面座右铭</string>
+    <string name="lock_motto_hint">例如：保持专注，先完成最重要的一件</string>
+    <string name="lock_motto_helper">最多 36 字，仅本地保存；留空或开启隐私模式时自动隐藏</string>
+    <string name="motto_saved">已更新座右铭</string>
+    <string name="motto_cleared">已清除座右铭</string>
+    <string name="btn_open_notif_settings">打开锁屏通知频道设置（置顶/锁屏）</string>
+    <string name="btn_refresh_card">立即刷新并置顶锁屏卡片</string>
 
     <string name="msg_notif_enabled">已开启通知，锁屏卡片已刷新</string>
     <string name="msg_notif_denied">未授予通知权限，无法在锁屏显示</string>
     <string name="msg_calendar_enabled">已开启系统日历同步</string>
     <string name="msg_calendar_denied">未授予日历读取权限</string>
-    <string name="msg_privacy_on">已开启锁屏隐私遮蔽</string>
-    <string name="msg_privacy_off">已关闭锁屏隐私遮蔽</string>
-    <string name="msg_refreshed">已刷新锁屏卡片</string>
+    <string name="msg_privacy_on">已开启隐私遮蔽</string>
+    <string name="msg_privacy_off">已关闭隐私遮蔽</string>
+    <string name="msg_refreshed">已刷新锁屏卡片与桌面小组件</string>
     <string name="msg_postponed">已顺延到明天</string>
     <string name="msg_deleted">已删除「%1$s」</string>
     <string name="msg_deleted_count">已删除 %1$d 项日程</string>
@@ -138,12 +155,28 @@
     <string name="diary_copy_summary">复制复盘</string>
     <string name="diary_summary_copied">已复制 Agent 复盘</string>
 
-    <string name="sync_section_title">Agent 云同步</string>
-    <string name="btn_open_sync_settings">连接 Agent 云同步（Antigravity / Codex）</string>
+    <string name="sync_section_title">Agent 同步（Antigravity / Codex）</string>
+    <string name="btn_open_sync_settings">连接电脑 Agent（免登录 · 6 位码）</string>
     <string name="sync_status_off">未连接 · 仅本地保存</string>
     <string name="sync_status_ok">已连接 · 最近同步 %1$s</string>
+    <string name="sync_status_ok_mode">已连接 · %1$s · %2$s</string>
     <string name="sync_status_pending">已连接 · %1$d 条待上传</string>
-    <string name="sync_title">连接 Agent 云同步</string>
+    <string name="sync_title">连接电脑 Agent</string>
+    <string name="sync_mode_bridge">电脑直连（免登录）</string>
+    <string name="sync_mode_github">GitHub（高级）</string>
+    <string name="sync_bridge_desc">无需注册任何账号：在电脑启动 Bridge 后，同一 Wi-Fi 自动发现（或插 USB 使用 127.0.0.1），输入 6 位配对码即可双向无感同步。</string>
+    <string name="sync_bridge_discover">搜索局域网电脑</string>
+    <string name="sync_bridge_discovering">正在搜索…</string>
+    <string name="sync_bridge_found">已找到：%1$s</string>
+    <string name="sync_bridge_not_found">未发现，可手动填入 IP 或 USB 地址</string>
+    <string name="sync_bridge_url_label">电脑 Bridge 地址</string>
+    <string name="sync_bridge_url_helper">Wi-Fi 如 http://192.168.x.x:18730 · USB 用 http://127.0.0.1:18730</string>
+    <string name="sync_bridge_code_label">6 位配对码（首次或重配填写）</string>
+    <string name="sync_bridge_code_helper">配对一次后长期生效，后续无需再填</string>
+    <string name="sync_bridge_need_url">请填入有效的电脑连接地址</string>
+    <string name="sync_bridge_need_code">请输入电脑显示的 6 位数字配对码</string>
+    <string name="sync_bridge_pairing">正在加密配对…</string>
+
     <string name="sync_pair_label">同步配置串（不含 Token）</string>
     <string name="sync_pair_hint">粘贴 CLI 生成的 LS2:… 配置串</string>
     <string name="sync_token_label">GitHub 细粒度 PAT（仅限数据仓库）</string>
@@ -156,82 +189,22 @@
     <string name="sync_freq_label">自动同步频率</string>
     <string name="sync_freq_manual">仅手动</string>
     <string name="sync_freq_open">打开应用</string>
+    <string name="sync_freq_15">15 分钟</string>
     <string name="sync_freq_30">30 分钟</string>
     <string name="sync_freq_60">1 小时</string>
-    <string name="sync_freq_180">3 小时</string>
     <string name="sync_save_test">保存并立即同步</string>
     <string name="sync_disconnect">断开连接</string>
     <string name="sync_running">正在同步…</string>
     <string name="sync_done_summary">同步完成（↓%1$d ↑%2$d）</string>
-    <string name="sync_done_up_to_date">已与云端同步</string>
+    <string name="sync_done_up_to_date">已与电脑同步</string>
     <string name="sync_failed">同步失败：%1$s</string>
-    <string name="sync_disconnected">已断开云同步（本地数据保留）</string>
-    <string name="sync_not_configured">请先在设置中配置 Agent 云同步</string>
+    <string name="sync_disconnected">已断开同步（本地数据保留）</string>
+    <string name="sync_not_configured">请先连接电脑 Agent</string>
     <string name="sync_need_config">请粘贴有效的 LS2: 配置串</string>
     <string name="sync_need_token">请输入 GitHub Fine-grained PAT</string>
-
-    <string name="a11y_service_label">今日日程锁屏卡片</string>
-    <string name="a11y_service_desc">仅在锁屏且亮屏时于屏幕中段显示磨砂日程卡片，不读取屏幕内容，不遮挡屏下指纹与系统时钟。</string>
-    <string name="lock_monitor_channel_name">锁屏显示守护</string>
-    <string name="lock_monitor_notif_title">今日日程锁屏守护中</string>
-    <string name="lock_monitor_notif_sub">仅用于亮屏瞬间拉起专属日程页</string>
-
-    <string name="lock_card_title">今日计划</string>
-    <string name="lock_card_privacy">隐私保护已开启\n解锁手机后查看具体日程</string>
-    <string name="lock_card_all_done">今日日程已全部完成</string>
-    <string name="lock_unlock_hint">点击或上滑解锁</string>
-
-    <string name="lock_mode_section">锁屏展示模式与外观</string>
-    <string name="btn_open_lock_mode">锁屏玻璃卡片设置（推荐）</string>
-    <string name="lock_mode_sheet_title">锁屏展示模式</string>
-    <string name="lock_mode_a11y">原生锁屏玻璃卡片（推荐）</string>
-    <string name="lock_mode_a11y_sub">亮屏即现 · 保留原生时钟与屏下指纹 · 可直接点圆圈勾选</string>
-    <string name="lock_mode_activity">专属毛玻璃锁屏页</string>
-    <string name="lock_mode_activity_sub">壁纸穿透 + 极简大时钟 + 居中玻璃卡片（点底部解锁）</string>
-    <string name="lock_mode_notif">系统通知卡片（轻量）</string>
-    <string name="lock_mode_notif_sub">无需无障碍或后台权限，依赖系统通知栏展开</string>
-    <string name="lock_glass_style_label">玻璃质感</string>
-    <string name="lock_glass_dark">深色烟晶</string>
-    <string name="lock_glass_light">浅色瓷白</string>
-    <string name="lock_position_policy_label">位置策略</string>
-    <string name="lock_pos_pin_top">永远置顶</string>
-    <string name="lock_pos_smart_avoid">智能避让通知</string>
-    <string name="lock_pos_pin_top_hint">始终固定在时钟正下方（轻巧单行）；如同时来通知可能会重叠。</string>
-    <string name="lock_pos_smart_avoid_hint">有通知时自动下移到通知下方，无通知时回到时钟正下方。</string>
-    <string name="lock_motto_hint">锁屏座右铭（可选）</string>
-    <string name="lock_motto_helper">写一句想每天提醒自己的话；留空则完全不显示</string>
-    <string name="lock_card_privacy_short">今日日程已隐藏</string>
-    <string name="lock_position_label">卡片垂直位置（避开时钟与屏下指纹）：%1$d%%</string>
-    <string name="lock_preview_btn">实时预览 8 秒（可点展开）</string>
-    <string name="lock_preview_need_a11y">请先开启下方「无障碍服务」即可实时预览</string>
-    <string name="lock_keep_notif_fallback">同时保留系统通知卡片</string>
-    <string name="lock_perm_title">ColorOS 权限体检（点击一键跳转）</string>
-    <string name="lock_perm_a11y_ok">无障碍锁屏卡片：已开启</string>
-    <string name="lock_perm_a11y_off">无障碍锁屏卡片：未开启（点击开启）</string>
-    <string name="lock_perm_battery_ok">电池优化：已设为不受限制</string>
-    <string name="lock_perm_battery_off">电池优化：建议关闭（点击设置）</string>
-    <string name="lock_perm_app_details">应用详情（开启锁屏显示 / 后台弹出 / 自启动）</string>
-    <string name="lock_mode_saved">已切换锁屏展示模式</string>
 
     <string name="sort_mode_manual">添加顺序</string>
     <string name="sort_mode_time">按时间排序</string>
     <string name="msg_switched_manual_sort">已切换为手动排序并保存顺序</string>
     <string name="msg_switched_time_sort">已切换为按时间自动排序</string>
-    <string name="lock_opacity_label">卡片不透明度：%1$d%%</string>
-    <string name="lock_keep_alive_label">后台强守护（防划掉多任务后失效）</string>
-    <string name="lock_keep_alive_sub">开启后常驻极简静默通知，确保锁屏卡片随时秒出</string>
-    <string name="lock_diag_status">状态：权限%1$s · 服务%2$s · 浮窗%3$s</string>
-    <string name="tip_a11y_stopped_title">锁屏玻璃卡片未连接</string>
-    <string name="tip_a11y_stopped_body">检测到无障碍锁屏服务未运行，点击重新开启即可恢复锁屏秒显。建议在多任务界面给本应用加锁。</string>
-    <string name="tip_a11y_stopped_btn">开启无障碍服务</string>
-
-    <string name="notif_listener_label">今日日程智能避让通知</string>
-    <string name="lock_pill_remaining">今日 · 剩 %1$d 项</string>
-    <string name="lock_pill_privacy">今日 · %1$d 项待办</string>
-    <string name="lock_pill_done">今日已完成 ✓</string>
-    <string name="lock_pill_tip">提示：默认仅显示当前待办，轻点卡片展开全部；横滑卡片/标题可临时收起。</string>
-    <string name="lock_perm_notif_listener_ok">智能避让通知：已开启（仅计数，不读内容）</string>
-    <string name="lock_perm_notif_listener_off">开启「智能避让其他通知」（防与微信等通知重叠）</string>
-    <string name="lock_perm_usage_ok">极速解锁秒隐：已开启</string>
-    <string name="lock_perm_usage_off">极速解锁秒隐（可选 · 开启使用情况权限）</string>
 </resources>

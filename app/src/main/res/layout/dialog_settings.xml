@@ -29,15 +29,6 @@
         android:textSize="18sp"
         android:textStyle="bold" />
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btnOpenLockMode"
-        style="@style/Widget.Material3.Button"
-        android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:layout_marginTop="12dp"
-        android:text="@string/btn_open_lock_mode"
-        app:cornerRadius="12dp" />
-
     <!-- Diagnostic status card -->
     <LinearLayout
         android:layout_width="match_parent"
@@ -218,10 +209,19 @@
         android:background="@color/stroke_card" />
 
     <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnEditMotto"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:text="@string/btn_edit_motto"
+        app:cornerRadius="12dp" />
+
+    <com.google.android.material.button.MaterialButton
         android:id="@+id/btnNotifSettings"
         style="@style/Widget.Material3.Button.TonalButton"
         android:layout_width="match_parent"
         android:layout_height="46dp"
+        android:layout_marginTop="8dp"
         android:text="@string/btn_open_notif_settings"
         app:cornerRadius="12dp" />
 

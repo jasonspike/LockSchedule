@@ -14,8 +14,8 @@ import com.spike.lockschedule.R
 import com.spike.lockschedule.data.PrefsStore
 import com.spike.lockschedule.data.ScheduleDbHelper
 import com.spike.lockschedule.databinding.DialogSettingsBinding
+import com.spike.lockschedule.lockscreen.LockDisplayCoordinator
 import com.spike.lockschedule.notification.LockNotificationManager
-import com.spike.lockschedule.security.TokenStore
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -27,7 +27,6 @@ class SettingsBottomSheet(
     private val onRequestCalendarSync: () -> Unit,
     private val onOpenNotifSettings: () -> Unit,
     private val onRefreshNow: () -> Unit,
-    private val onOpenLockMode: () -> Unit,
     private val onOpenSyncSettings: () -> Unit,
     private val onCheckUpdateNow: () -> Unit,
     private val onMessage: (Int) -> Unit
@@ -56,7 +55,8 @@ class SettingsBottomSheet(
         binding.btnCheckUpdate.text = getString(R.string.btn_check_update, BuildConfig.VERSION_NAME)
 
         binding.switchLockCard.setOnCheckedChangeListener { _, checked ->
-            prefs.lockCardEnabled = checked
+            LockDisplayCoordinator.setMasterEnabled(requireContext(), checked)
+            refreshDiagnostics()
             onSettingsChanged()
         }
 
@@ -90,9 +90,8 @@ class SettingsBottomSheet(
             }
         }
 
-        binding.btnOpenLockMode.setOnClickListener {
-            dismiss()
-            onOpenLockMode()
+        binding.btnEditMotto.setOnClickListener {
+            showMottoDialog()
         }
 
         binding.btnNotifSettings.setOnClickListener {
@@ -100,6 +99,11 @@ class SettingsBottomSheet(
         }
 
         binding.btnRefreshNotif.setOnClickListener {
+            if (!prefs.lockCardEnabled) {
+                LockDisplayCoordinator.revokeAll(requireContext())
+                onRefreshNow()
+                return@setOnClickListener
+            }
             onRefreshNow()
             dismiss()
         }
@@ -122,6 +126,38 @@ class SettingsBottomSheet(
     override fun onResume() {
         super.onResume()
         refreshDiagnostics()
+    }
+
+    private fun showMottoDialog() {
+        val ctx = requireContext()
+        val input = EditText(ctx).apply {
+            setText(prefs.lockCardMotto)
+            hint = getString(R.string.lock_motto_hint)
+            setSingleLine(true)
+        }
+        val padH = (20 * resources.displayMetrics.density).toInt()
+        val container = FrameLayout(ctx).apply {
+            setPadding(padH, padH / 2, padH, 0)
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle(R.string.motto_dialog_title)
+            .setMessage(R.string.lock_motto_helper)
+            .setView(container)
+            .setNeutralButton(R.string.clear_time) { _, _ ->
+                prefs.lockCardMotto = ""
+                LockDisplayCoordinator.sync(ctx)
+                onMessage(R.string.motto_cleared)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.save) { _, _ ->
+                prefs.lockCardMotto = input.text?.toString().orEmpty()
+                LockDisplayCoordinator.sync(ctx)
+                onMessage(
+                    if (prefs.lockCardMotto.isEmpty()) R.string.motto_cleared else R.string.motto_saved
+                )
+            }
+            .show()
     }
 
     private fun showMirrorDialog() {
@@ -155,22 +191,32 @@ class SettingsBottomSheet(
 
     private fun refreshDiagnostics() {
         val ctx = requireContext()
-        val permOk = LockNotificationManager.hasNotificationPermission(ctx)
-        val chOk = permOk && LockNotificationManager.isChannelHealthy(ctx)
-        binding.tvDiagPerm.text = getString(
-            if (permOk) R.string.diag_perm_ok else R.string.diag_perm_missing
-        )
-        binding.tvDiagPerm.setTextColor(
-            ContextCompat.getColor(ctx, if (permOk) R.color.done_green else R.color.danger)
-        )
-        binding.tvDiagChannel.text = getString(
-            if (chOk) R.string.diag_channel_ok else R.string.diag_channel_muted
-        )
-        binding.tvDiagChannel.setTextColor(
-            ContextCompat.getColor(ctx, if (chOk) R.color.done_green else R.color.text_secondary)
-        )
+        val masterOn = prefs.lockCardEnabled
+        binding.btnRefreshNotif.isEnabled = masterOn
+        binding.btnRefreshNotif.alpha = if (masterOn) 1f else 0.5f
+        if (!masterOn) {
+            binding.tvDiagPerm.setText(R.string.diag_master_off)
+            binding.tvDiagPerm.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
+            binding.tvDiagChannel.setText(R.string.diag_widget_active)
+            binding.tvDiagChannel.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
+        } else {
+            val permOk = LockNotificationManager.hasNotificationPermission(ctx)
+            val chOk = permOk && LockNotificationManager.isChannelHealthy(ctx)
+            binding.tvDiagPerm.text = getString(
+                if (permOk) R.string.diag_perm_ok else R.string.diag_perm_missing
+            )
+            binding.tvDiagPerm.setTextColor(
+                ContextCompat.getColor(ctx, if (permOk) R.color.done_green else R.color.danger)
+            )
+            binding.tvDiagChannel.text = getString(
+                if (chOk) R.string.diag_channel_ok else R.string.diag_channel_muted
+            )
+            binding.tvDiagChannel.setTextColor(
+                ContextCompat.getColor(ctx, if (chOk) R.color.done_green else R.color.text_secondary)
+            )
+        }
 
-        if (prefs.syncEnabled && TokenStore.hasToken(ctx)) {
+        if (prefs.isSyncConfigured(ctx)) {
             val pending = ScheduleDbHelper.getInstance(ctx).getPendingOutboxCount()
             if (pending > 0) {
                 binding.tvSyncStatusBadge.text = getString(R.string.sync_status_pending, pending)
@@ -183,7 +229,12 @@ class SettingsBottomSheet(
                 } else {
                     "刚刚"
                 }
-                binding.tvSyncStatusBadge.text = getString(R.string.sync_status_ok, timeStr)
+                val modeTag = if (prefs.syncTransportMode == PrefsStore.SYNC_MODE_BRIDGE) {
+                    prefs.syncBridgeHost.ifBlank { "电脑直连" }
+                } else {
+                    "GitHub"
+                }
+                binding.tvSyncStatusBadge.text = getString(R.string.sync_status_ok_mode, modeTag, timeStr)
                 binding.tvSyncStatusBadge.setTextColor(ContextCompat.getColor(ctx, R.color.done_green))
             }
         } else {

@@ -841,8 +841,8 @@ class ScheduleDbHelper private constructor(context: Context) :
         }
     }
 
-    fun getPendingOutboxOps(): List<SyncOperation> {
-        val list = mutableListOf<SyncOperation>()
+    fun getPendingOutboxLines(): List<String> {
+        val list = mutableListOf<String>()
         readableDatabase.query(
             TABLE_OUTBOX,
             arrayOf("payload"),
@@ -853,7 +853,7 @@ class ScheduleDbHelper private constructor(context: Context) :
             "created_at ASC"
         ).use { c ->
             while (c.moveToNext()) {
-                SyncOperation.fromJsonLine(c.getString(0))?.let { list.add(it) }
+                list.add(c.getString(0))
             }
         }
         return list

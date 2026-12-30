@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- LocalBridgeClient strictly restricts http:// to loopback & RFC1918 LAN IPv4 addresses; public hosts require https://. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

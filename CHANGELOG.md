@@ -2,6 +2,21 @@
 
 本项目采用 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格记录每个版本的变更，版本号遵循语义化版本（`MAJOR.MINOR.PATCH`）。
 
+## [2.4.0] - 2026-12-30
+
+### Removed
+- **彻底移除无障碍权限、通知监听与前台锁屏守护服务**：删除 `LockOverlayAccessibilityService`、`LockNotifObserverService`、`LockScreenMonitorService` 与 `LockScreenActivity`，从根源消除支付/读屏隐私顾虑、后台常驻耗电及「此服务出现故障」问题。
+
+### Added
+- **零权限桌面玻璃小组件（`ScheduleWidgetProvider`）**：桌面直接查看与勾选今日待办（支持可选座右铭、薄荷绿/强调色细进度线、隐私遮蔽与快捷同步），即使关闭锁屏通知卡片也保持独立可用。
+- **零注册电脑直连 Bridge 与标准 `stdio` MCP Server（方案 1）**：新增 100% Python 标准库实现的 [tools/lockschedule_bridge.py](tools/lockschedule_bridge.py)（HTTP + UDP 局域网自动发现 + 6 位一次性配对码 + 跨进程锁与原子写入）和 [tools/lockschedule_mcp.py](tools/lockschedule_mcp.py)；手机端新增 `LocalBridgeClient`（严格限制明文 `http://` 仅允许本机回环或 RFC1918 局域网 IP），默认使用「电脑直连（免登录）」，同时保留加固后的 GitHub 同步作为可选高级模式。
+- **通用随机设备 ID**：`PrefsStore.syncDeviceId` 替换原先写死的 `oppo-find-x8s`，协议默认 `ACTOR_PHONE = "android-phone"`。
+
+### Fixed
+- **修复原生锁屏通知卡片显示不及时**：切换至全新频道 `lock_schedule_card_v2`（自动清理旧 `v1`），移除 `.setSilent(true)` 并改用 `CATEGORY_REMINDER` + `PRIORITY_HIGH` + `setSortKey("0000")`（频道层保持静音无振动），支持强制重发置顶（`forceRepost`）。
+- **重做原生锁屏通知卡片视觉**：折叠态新增可选座右铭、大触控圆圈、等宽时间与 `+N` 剩余胶囊；展开态新增细进度条与分数胶囊。
+- **修复「在锁屏显示今日日程卡片」总开关并保留同步防误覆盖校验**：合入统一 `LockDisplayCoordinator`、严格 JSON/UTF-8 校验及 1 MiB 只读导出保护，并新增 Android/Python 自动化单元测试（14 项 Android + 10 项 Python 全部通过）。
+
 ## [2.3.3] - 2026-12-30
 
 ### Added

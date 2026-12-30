@@ -11,8 +11,8 @@ android {
         applicationId = "com.spike.lockschedule"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "2.3.3"
+        versionCode = 15
+        versionName = "2.4.0"
 
         resourceConfigurations += listOf("zh", "en")
     }
@@ -64,6 +64,8 @@ android {
         buildConfig = true
     }
 
+    testOptions.unitTests.isIncludeAndroidResources = true
+
     packaging {
         resources {
             excludes += setOf(
@@ -77,6 +79,8 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")

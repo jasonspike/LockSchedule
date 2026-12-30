@@ -8,6 +8,8 @@ ColorOS 原生便签/待办小组件只能在解锁后的桌面勾选，锁屏�
 
 LockSchedule 旨在补上这一空缺：坚持纯原生轻量开发（当前 `v2.3.3` Release APK 约 **1.53 MB**，无 Compose / Room / 第三方网络框架），离线可用、低功耗，并支持与电脑端的 **Antigravity** 和 **Codex** 协作同步。
 
+> **最新定位与演进路线**：关于本项目升级为「跨平台个人 Agent 感知与执行闭环终端」（多品牌 Android 通用化、未来 iOS 预留、手机使用行为画像、零 GitHub 免账号 E2EE 中继 + MCP 连接方案，以及 `v2.3.4 → v3.0` 分期计划）的最新讨论已汇总在 **[docs/ROADMAP.md](docs/ROADMAP.md)**。
+
 ## 核心功能
 
 - **三种锁屏展示模式**
@@ -91,10 +93,12 @@ lock-schedule/
 │   └── update/        # Releases 自动更新与 SHA-256 校验
 ├── .agents/skills/lockschedule/  # Antigravity & Codex 共用 Skill 与 Python CLI
 ├── .github/workflows/            # 自动签名构建与发布 Release 工作流
+├── docs/ROADMAP.md               # 最新产品定位、架构讨论与迭代路线图
 ├── CHANGELOG.md                  # 各版本更新说明
 └── README.md
 ```
 
-## 版本更新说明
+## 文档与版本更新
 
-每个版本的详细变更记录请见 [CHANGELOG.md](CHANGELOG.md)，安装包与发布说明见 [GitHub Releases](https://github.com/jasonspike/LockSchedule/releases)。
+- 最新产品定位、架构方案与后续路线图讨论请见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+- 每个版本的详细变更记录请见 [CHANGELOG.md](CHANGELOG.md)，安装包与发布说明见 [GitHub Releases](https://github.com/jasonspike/LockSchedule/releases)。

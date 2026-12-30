@@ -8,5 +8,6 @@ dist/
 keystore/
 .lockschedule_cli_cache.db
 .lockschedule_cli_cache.db-journal
+.tools/
 .DS_Store
 Thumbs.db

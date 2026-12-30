@@ -1,6 +1,7 @@
 package com.spike.lockschedule.lockscreen
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.provider.Settings
@@ -32,16 +33,41 @@ class LockNotifObserverService : NotificationListenerService() {
         recountAndNotify()
     }
 
+    override fun onNotificationRankingUpdate(rankingMap: RankingMap?) {
+        recountAndNotify()
+    }
+
     private fun recountAndNotify() {
         runCatching {
             val active = activeNotifications ?: return
+            val rankingMap = currentRanking
+            val ranking = Ranking()
             val count = active.count { sbn ->
-                if (sbn.packageName == packageName) return@count false
+                if (sbn.packageName == packageName ||
+                    sbn.packageName == "android" ||
+                    sbn.packageName == "com.android.systemui"
+                ) {
+                    return@count false
+                }
                 val notif = sbn.notification ?: return@count false
                 val isOngoing = (notif.flags and Notification.FLAG_ONGOING_EVENT) != 0
+                val isForeground = (notif.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
                 val isGroupSummary = (notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0
                 val isSecret = notif.visibility == Notification.VISIBILITY_SECRET
-                !isOngoing && !isGroupSummary && !isSecret
+                val isSystemOrService = notif.category == Notification.CATEGORY_SYSTEM ||
+                    notif.category == Notification.CATEGORY_SERVICE
+                if (isOngoing || isForeground || isGroupSummary || isSecret || isSystemOrService) {
+                    return@count false
+                }
+                if (rankingMap?.getRanking(sbn.key, ranking) == true) {
+                    if (ranking.isAmbient ||
+                        ranking.importance < NotificationManager.IMPORTANCE_DEFAULT ||
+                        ranking.lockscreenVisibilityOverride == Notification.VISIBILITY_SECRET
+                    ) {
+                        return@count false
+                    }
+                }
+                true
             }
             otherNotifCount = count
             LockOverlayAccessibilityService.activeInstance?.onExternalNotificationsChanged(count)

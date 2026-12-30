@@ -223,5 +223,5 @@
     <string name="lock_pill_done">今日已完成 ✓</string>
     <string name="lock_pill_tip">提示：点击锁屏卡片上的「今日计划」标题，可一键折叠为精简胶囊。</string>
     <string name="lock_perm_notif_listener_ok">智能避让通知：已开启（仅计数，不读内容）</string>
-    <string name="lock_perm_notif_listener_off">智能避让其他通知（可选 · 防止重叠）</string>
+    <string name="lock_perm_notif_listener_off">开启「智能避让其他通知」（防与微信等通知重叠）</string>
 </resources>

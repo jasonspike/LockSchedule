@@ -422,13 +422,13 @@ class LockOverlayAccessibilityService : AccessibilityService() {
             0
         }
         val baseY = (dm.heightPixels * prefs.lockCardTopPercent) / 100
-        val maxSafeY = (dm.heightPixels * 60) / 100
-        val minBelowOneNotifY = (dm.heightPixels * 41) / 100
-        val minBelowMultiNotifY = (dm.heightPixels * 53) / 100
+        val maxSafeY = (dm.heightPixels * 58) / 100
+        val minBelowOneNotifY = (dm.heightPixels * 39) / 100
+        val minBelowMultiNotifY = (dm.heightPixels * 51) / 100
         val yPx = when {
             compact -> maxSafeY
-            notifCount == 1 -> maxOf(baseY + (112 * dm.density).toInt(), minBelowOneNotifY).coerceAtMost(maxSafeY)
-            notifCount >= 2 -> maxOf(baseY + (196 * dm.density).toInt(), minBelowMultiNotifY).coerceAtMost(maxSafeY)
+            notifCount == 1 -> maxOf(baseY + (98 * dm.density).toInt(), minBelowOneNotifY).coerceAtMost(maxSafeY)
+            notifCount >= 2 -> maxOf(baseY + (186 * dm.density).toInt(), minBelowMultiNotifY).coerceAtMost(maxSafeY)
             else -> baseY
         }
 

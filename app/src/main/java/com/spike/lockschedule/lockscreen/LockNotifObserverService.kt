@@ -43,30 +43,45 @@ class LockNotifObserverService : NotificationListenerService() {
             val rankingMap = currentRanking
             val ranking = Ranking()
             val count = active.count { sbn ->
-                if (sbn.packageName == packageName ||
-                    sbn.packageName == "android" ||
-                    sbn.packageName == "com.android.systemui"
-                ) {
+                if (sbn.packageName == packageName || sbn.packageName == "com.android.systemui") {
                     return@count false
                 }
                 val notif = sbn.notification ?: return@count false
-                val isOngoing = (notif.flags and Notification.FLAG_ONGOING_EVENT) != 0
                 val isForeground = (notif.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
                 val isGroupSummary = (notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0
                 val isSecret = notif.visibility == Notification.VISIBILITY_SECRET
                 val isSystemOrService = notif.category == Notification.CATEGORY_SYSTEM ||
                     notif.category == Notification.CATEGORY_SERVICE
-                if (isOngoing || isForeground || isGroupSummary || isSecret || isSystemOrService) {
+                if (isForeground || isGroupSummary || isSecret || isSystemOrService) {
                     return@count false
                 }
-                if (rankingMap?.getRanking(sbn.key, ranking) == true) {
+
+                val hasRanking = rankingMap?.getRanking(sbn.key, ranking) == true
+                val importance = if (hasRanking) ranking.importance else NotificationManager.IMPORTANCE_DEFAULT
+                if (hasRanking) {
                     if (ranking.isAmbient ||
-                        ranking.importance < NotificationManager.IMPORTANCE_DEFAULT ||
-                        ranking.lockscreenVisibilityOverride == Notification.VISIBILITY_SECRET
+                        importance < NotificationManager.IMPORTANCE_DEFAULT ||
+                        ranking.lockscreenVisibilityOverride == Notification.VISIBILITY_SECRET ||
+                        ranking.channel?.lockscreenVisibility == Notification.VISIBILITY_SECRET
                     ) {
                         return@count false
                     }
                 }
+
+                if (sbn.packageName == "android") {
+                    // Count only high-importance public system cards that physically appear on lock screen (e.g. Wireless Debugging)
+                    return@count importance >= NotificationManager.IMPORTANCE_HIGH &&
+                        notif.visibility == Notification.VISIBILITY_PUBLIC
+                }
+
+                val isOngoing = (notif.flags and Notification.FLAG_ONGOING_EVENT) != 0
+                if (isOngoing) {
+                    val isVisibleOngoingCategory = notif.category == Notification.CATEGORY_TRANSPORT ||
+                        notif.category == Notification.CATEGORY_ALARM ||
+                        notif.category == Notification.CATEGORY_CALL
+                    return@count isVisibleOngoingCategory || importance >= NotificationManager.IMPORTANCE_HIGH
+                }
+
                 true
             }
             otherNotifCount = count

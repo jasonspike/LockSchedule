@@ -21,7 +21,7 @@ data class CompletionRecord(
     val timeSnapshot: String
 )
 
-class ScheduleDbHelper(context: Context) :
+class ScheduleDbHelper private constructor(context: Context) :
     SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -1102,6 +1102,17 @@ class ScheduleDbHelper(context: Context) :
     }
 
     companion object {
+        @Volatile
+        private var instance: ScheduleDbHelper? = null
+
+        fun getInstance(context: Context): ScheduleDbHelper {
+            val existing = instance
+            if (existing != null) return existing
+            return synchronized(this) {
+                instance ?: ScheduleDbHelper(context.applicationContext).also { instance = it }
+            }
+        }
+
         private const val DB_NAME = "lock_schedule.db"
         private const val DB_VERSION = 3
         private const val TABLE_TASKS = "tasks"

@@ -161,6 +161,10 @@ class LockModeBottomSheet(
             runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         }
 
+        binding.btnPermUsageAccess.setOnClickListener {
+            runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+        }
+
         binding.btnPermBattery.setOnClickListener {
             requestIgnoreBatteryOptimizations(ctx)
         }
@@ -200,12 +204,14 @@ class LockModeBottomSheet(
             LockNotifObserverService.isPermissionGranted(ctx) -> " · 避让:等待连接"
             else -> " · 避让:未开"
         }
+        val usageOk = LockOverlayAccessibilityService.hasUsageStatsPermission(ctx)
+        val fastPart = if (usageOk) " · 秒隐:已开" else ""
         val statusLine = getString(
             R.string.lock_diag_status,
             if (permEnabled) "已开" else "未开",
             if (svcRunning) "已连" else "未连",
             if (attached) "已挂载" else "隐藏"
-        ) + avoidPart
+        ) + avoidPart + fastPart
         val err = PrefsStore(ctx).lastLockError
         binding.tvDiag3State.text = if (err.isNotBlank()) "$statusLine\n最近异常：$err" else statusLine
         binding.btnPermA11y.setText(if (svcRunning) R.string.lock_perm_a11y_ok else R.string.lock_perm_a11y_off)
@@ -219,6 +225,13 @@ class LockModeBottomSheet(
         )
         binding.btnPermNotifListener.setTextColor(
             ContextCompat.getColor(ctx, if (notifListenerOk) R.color.done_green else R.color.text_primary)
+        )
+
+        binding.btnPermUsageAccess.setText(
+            if (usageOk) R.string.lock_perm_usage_ok else R.string.lock_perm_usage_off
+        )
+        binding.btnPermUsageAccess.setTextColor(
+            ContextCompat.getColor(ctx, if (usageOk) R.color.done_green else R.color.text_primary)
         )
 
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager

@@ -1,7 +1,10 @@
 package com.spike.lockschedule.lockscreen
 
 import android.accessibilityservice.AccessibilityService
+import android.app.AppOpsManager
 import android.app.KeyguardManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -9,9 +12,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.PixelFormat
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -22,6 +27,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import androidx.core.content.ContextCompat
+import com.spike.lockschedule.BuildConfig
 import com.spike.lockschedule.R
 import com.spike.lockschedule.data.PrefsStore
 import com.spike.lockschedule.data.ScheduleRepository
@@ -41,13 +47,24 @@ class LockOverlayAccessibilityService : AccessibilityService() {
     private var powerManager: PowerManager? = null
     private var keyguardManager: KeyguardManager? = null
     private var audioManager: AudioManager? = null
+    private var usageStatsManager: UsageStatsManager? = null
 
     private var overlayView: View? = null
     private var cardBinder: LockCardBinder? = null
     private var cardState: CardState = CardState.COMPACT
     private var dismissedForCurrentLock = false
     private var suppressedByTransientUi = false
+    private var suspendedAtUptimeMs = 0L
+    private var suspendGen = 0L
+    private var deferredRecoveryRunnable: Runnable? = null
+    private var overlayAttachedUptimeMs = 0L
     private var isPreviewMode = false
+
+    private var usageAccelEnabled = false
+    private var usageAttachedWallMs = 0L
+    private var usageAttachedElapsedMs = 0L
+    private var lastHandledUsageEventKey = ""
+    private val reusableUsageEvent = UsageEvents.Event()
 
     private var lastItemsSnapshot: List<TodayItem> = emptyList()
     private var lastSnapshotDateKey: String? = null
@@ -75,8 +92,6 @@ class LockOverlayAccessibilityService : AccessibilityService() {
             if (unlockRecheckFramesLeft > 0) {
                 Choreographer.getInstance().postFrameCallback(this)
             }
-            // Keep unlockRecheckActive=true until the 65ms fallback completes or cancels,
-            // preventing a stale fallback from clobbering a newer sequence.
         }
     }
 
@@ -91,6 +106,7 @@ class LockOverlayAccessibilityService : AccessibilityService() {
                     return
                 }
                 if (hideIfUnlocked("watchdog")) return
+                if (usageAccelEnabled && checkUsageUnlockSignal()) return
                 val now = SystemClock.uptimeMillis()
                 if (now - watchdogLastAudioCheckMs >= AUDIO_CHECK_INTERVAL_MS) {
                     watchdogLastAudioCheckMs = now
@@ -99,7 +115,10 @@ class LockOverlayAccessibilityService : AccessibilityService() {
                         return
                     }
                 }
-                handler.postDelayed(this, WATCHDOG_INTERVAL_MS)
+                handler.postDelayed(
+                    this,
+                    if (usageAccelEnabled) WATCHDOG_FAST_INTERVAL_MS else WATCHDOG_FALLBACK_INTERVAL_MS
+                )
             }.onFailure {
                 watchdogRunning = false
                 recordError(it)
@@ -117,15 +136,16 @@ class LockOverlayAccessibilityService : AccessibilityService() {
                 when (intent?.action) {
                     Intent.ACTION_SCREEN_ON -> {
                         suppressedByTransientUi = false
+                        suspendedAtUptimeMs = 0L
                         reconcile()
                         scheduleWakeRetries(intArrayOf(120, 320))
                     }
                     Intent.ACTION_SCREEN_OFF -> {
-                        Log.i(TAG, "vanish trigger=ACTION_SCREEN_OFF t=${SystemClock.uptimeMillis()}")
+                        Log.w(TAG, "vanish trigger=ACTION_SCREEN_OFF t=${SystemClock.uptimeMillis()}")
                         endLockSession()
                     }
                     Intent.ACTION_USER_PRESENT -> {
-                        Log.i(TAG, "vanish trigger=ACTION_USER_PRESENT t=${SystemClock.uptimeMillis()}")
+                        Log.w(TAG, "vanish trigger=ACTION_USER_PRESENT t=${SystemClock.uptimeMillis()}")
                         endLockSession()
                     }
                 }
@@ -153,6 +173,7 @@ class LockOverlayAccessibilityService : AccessibilityService() {
             powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
             keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
             audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            usageStatsManager = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
 
             if (!systemReceiverRegistered) {
                 val sysFilter = IntentFilter().apply {
@@ -207,20 +228,38 @@ class LockOverlayAccessibilityService : AccessibilityService() {
 
             val combined = "$pkg $cls"
             if (SUPPRESS_KEYWORDS.any { combined.contains(it) }) {
-                suppressedByTransientUi = true
-                hideOverlayNow(invalidatePendingFetch = true)
+                suspendOverlayForAppTransition("suppress_keyword", pkg = pkg)
+                return
+            }
+
+            val isLockUi = pkg.contains("systemui") || pkg.contains("keyguard")
+
+            // Tier 1 fast exit (zero extra permission):
+            // Only act on fresh non-lock-UI events newer than the current overlay attachment,
+            // preventing delayed stale events or OEM keyguard windows from causing false hides.
+            val isFreshEvent = event.eventTime <= 0L || event.eventTime >= overlayAttachedUptimeMs
+            if (overlayView != null && pkg.isNotEmpty() && !isLockUi && isFreshEvent) {
+                suspendOverlayForAppTransition("a11y_non_lock_ui", event.eventTime, pkg = pkg)
                 return
             }
 
             if (suppressedByTransientUi) {
                 val inCall = isInCallOrRingtone()
-                if (!inCall && (pkg.contains("systemui") || pkg.contains("keyguard"))) {
-                    suppressedByTransientUi = false
+                if (!inCall && isLockUi) {
+                    val elapsedSinceSuspend = SystemClock.uptimeMillis() - suspendedAtUptimeMs
+                    if (elapsedSinceSuspend >= SUSPEND_COOLDOWN_MS) {
+                        cancelDeferredRecovery()
+                        suppressedByTransientUi = false
+                        suspendedAtUptimeMs = 0L
+                        reconcile()
+                    } else {
+                        scheduleDeferredRecovery(SUSPEND_COOLDOWN_MS - elapsedSinceSuspend)
+                    }
+                    return
                 }
             }
 
             if (overlayView != null) {
-                // Always run bounded 3-frame + 65ms recheck even for SystemUI events (ColorOS unlock transitions)
                 scheduleUnlockRechecks()
             } else {
                 reconcile()
@@ -354,6 +393,103 @@ class LockOverlayAccessibilityService : AccessibilityService() {
         }.onFailure { recordError(it) }
     }
 
+    private fun checkUsageUnlockSignal(): Boolean {
+        val usm = usageStatsManager ?: return false
+        val nowWall = System.currentTimeMillis()
+        val nowElapsed = SystemClock.elapsedRealtime()
+        // Detect wall-clock jumps (NTP sync / manual time change) and reset the floor safely
+        val wallDelta = nowWall - usageAttachedWallMs
+        val elapsedDelta = nowElapsed - usageAttachedElapsedMs
+        if (usageAttachedWallMs <= 0L || kotlin.math.abs(wallDelta - elapsedDelta) > 2_000L) {
+            usageAttachedWallMs = nowWall
+            usageAttachedElapsedMs = nowElapsed
+            lastHandledUsageEventKey = ""
+            return false
+        }
+
+        // Overlapping 500ms window anchored at attachment floor avoids dropping late-arriving events
+        val from = maxOf(usageAttachedWallMs, nowWall - USAGE_OVERLAP_WINDOW_MS)
+        val events = runCatching { usm.queryEvents(from, nowWall + 1L) }.getOrNull() ?: return false
+        val resumedType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            UsageEvents.Event.ACTIVITY_RESUMED
+        } else {
+            @Suppress("DEPRECATION")
+            UsageEvents.Event.MOVE_TO_FOREGROUND
+        }
+        val keyguardHiddenType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            UsageEvents.Event.KEYGUARD_HIDDEN
+        } else {
+            EVENT_KEYGUARD_HIDDEN_COMPAT
+        }
+        while (events.hasNextEvent()) {
+            events.getNextEvent(reusableUsageEvent)
+            val ts = reusableUsageEvent.timeStamp
+            if (ts < usageAttachedWallMs) continue
+            val type = reusableUsageEvent.eventType
+            val pkg = reusableUsageEvent.packageName.orEmpty()
+            val evKey = "$ts:$type:$pkg"
+            if (evKey == lastHandledUsageEventKey) continue
+
+            when (type) {
+                keyguardHiddenType -> {
+                    lastHandledUsageEventKey = evKey
+                    Log.w(TAG, "vanish trigger=usage_keyguard_hidden t=${SystemClock.uptimeMillis()} evLagMs=${nowWall - ts}")
+                    // Suspend (do NOT clear suppression via endLockSession) so mid-transition SystemUI events cannot resurrect the card.
+                    suspendOverlayForAppTransition("usage_keyguard_hidden")
+                    return true
+                }
+                resumedType -> {
+                    if (pkg.isNotEmpty() && pkg != packageName) {
+                        lastHandledUsageEventKey = evKey
+                        val pkgSuffix = if (BuildConfig.DEBUG) " pkg=$pkg" else ""
+                        Log.w(TAG, "vanish trigger=usage_activity_resumed$pkgSuffix t=${SystemClock.uptimeMillis()} evLagMs=${nowWall - ts}")
+                        suspendOverlayForAppTransition("usage_resumed", pkg = pkg)
+                        return true
+                    }
+                }
+            }
+        }
+        return false
+    }
+
+    private fun suspendOverlayForAppTransition(reason: String, eventTimeMs: Long = -1L, pkg: String = "") {
+        if (overlayView != null) {
+            val now = SystemClock.uptimeMillis()
+            val lag = if (eventTimeMs > 0L) now - eventTimeMs else -1L
+            val pkgSuffix = if (BuildConfig.DEBUG && pkg.isNotEmpty()) " pkg=$pkg" else ""
+            Log.w(TAG, "vanish trigger=$reason$pkgSuffix t=$now eventLagMs=$lag")
+        }
+        cancelDeferredRecovery()
+        suspendGen++
+        suppressedByTransientUi = true
+        suspendedAtUptimeMs = SystemClock.uptimeMillis()
+        hideOverlayNow(invalidatePendingFetch = true)
+    }
+
+    private fun scheduleDeferredRecovery(delayMs: Long) {
+        cancelDeferredRecovery()
+        val session = lockSessionId.get()
+        val gen = suspendGen
+        val r = Runnable {
+            deferredRecoveryRunnable = null
+            if (session != lockSessionId.get() || gen != suspendGen || isPreviewMode || dismissedForCurrentLock) {
+                return@Runnable
+            }
+            if (hideIfUnlocked("deferred_recovery")) return@Runnable
+            if (isInCallOrRingtone()) return@Runnable
+            suppressedByTransientUi = false
+            suspendedAtUptimeMs = 0L
+            reconcile()
+        }
+        deferredRecoveryRunnable = r
+        handler.postDelayed(r, delayMs.coerceAtLeast(16L))
+    }
+
+    private fun cancelDeferredRecovery() {
+        deferredRecoveryRunnable?.let { handler.removeCallbacks(it) }
+        deferredRecoveryRunnable = null
+    }
+
     private fun hideIfUnlocked(trigger: String, eventTimeMs: Long = -1L, deferRemoval: Boolean = false): Boolean {
         val pm = powerManager ?: (getSystemService(Context.POWER_SERVICE) as PowerManager).also { powerManager = it }
         val km = keyguardManager ?: (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).also { keyguardManager = it }
@@ -361,7 +497,7 @@ class LockOverlayAccessibilityService : AccessibilityService() {
             if (overlayView != null || isPreviewMode) {
                 val now = SystemClock.uptimeMillis()
                 val lag = if (eventTimeMs > 0L) now - eventTimeMs else -1L
-                Log.i(TAG, "vanish trigger=$trigger t=$now eventLagMs=$lag")
+                Log.w(TAG, "vanish trigger=$trigger t=$now eventLagMs=$lag")
             }
             endLockSession(deferRemoval = deferRemoval)
             return true
@@ -379,8 +515,15 @@ class LockOverlayAccessibilityService : AccessibilityService() {
         lockSessionId.incrementAndGet()
         dataRequestId++
         cancelPreview()
+        cancelDeferredRecovery()
         dismissedForCurrentLock = false
         suppressedByTransientUi = false
+        suspendedAtUptimeMs = 0L
+        suspendGen++
+        usageAccelEnabled = false
+        usageAttachedWallMs = 0L
+        usageAttachedElapsedMs = 0L
+        lastHandledUsageEventKey = ""
         cardState = CardState.COMPACT
         hideOverlayNow(invalidatePendingFetch = false, deferRemoval = deferRemoval)
     }
@@ -463,8 +606,6 @@ class LockOverlayAccessibilityService : AccessibilityService() {
             maxListHeightPx = maxListH
         )
 
-        // Catch ColorOS unlock resize/insets wakeup before delayed ACTION_USER_PRESENT (~328ms).
-        // Hide visually immediately and defer physical removeViewImmediate until after traversal.
         view.setOnApplyWindowInsetsListener { v, insets ->
             if (!isPreviewMode && overlayView === v) {
                 hideIfUnlocked("overlay_insets", deferRemoval = true)
@@ -490,6 +631,13 @@ class LockOverlayAccessibilityService : AccessibilityService() {
         if (added) {
             overlayView = view
             cardBinder = binder
+            overlayAttachedUptimeMs = SystemClock.uptimeMillis()
+            if (!preview) {
+                usageAccelEnabled = hasUsageStatsPermission(this)
+                usageAttachedWallMs = System.currentTimeMillis()
+                usageAttachedElapsedMs = SystemClock.elapsedRealtime()
+                lastHandledUsageEventKey = ""
+            }
             view.animate().alpha(1f).translationY(0f).setDuration(140L).start()
         } else {
             binder.release()
@@ -509,6 +657,7 @@ class LockOverlayAccessibilityService : AccessibilityService() {
         view.alpha = 0f
         view.visibility = View.GONE
         overlayView = null
+        usageAccelEnabled = false
         cardBinder?.release()
         cardBinder = null
         pendingRemovedViews.add(view)
@@ -516,7 +665,7 @@ class LockOverlayAccessibilityService : AccessibilityService() {
             if (!pendingRemovedViews.remove(view)) return@Runnable
             runCatching { windowManager?.removeViewImmediate(view) }
                 .onFailure { recordError(it) }
-            Log.i(TAG, "hideOverlayNow removed in ${SystemClock.uptimeMillis() - t0}ms defer=$deferRemoval")
+            Log.w(TAG, "hideOverlayNow removed in ${SystemClock.uptimeMillis() - t0}ms defer=$deferRemoval")
         }
         if (deferRemoval) {
             handler.postAtFrontOfQueue(removeWindow)
@@ -586,7 +735,10 @@ class LockOverlayAccessibilityService : AccessibilityService() {
     private fun startWatchdog() {
         if (watchdogRunning || isPreviewMode) return
         watchdogRunning = true
-        handler.postDelayed(watchdogRunnable, WATCHDOG_INTERVAL_MS)
+        handler.postDelayed(
+            watchdogRunnable,
+            if (usageAccelEnabled) WATCHDOG_FAST_INTERVAL_MS else WATCHDOG_FALLBACK_INTERVAL_MS
+        )
     }
 
     private fun stopWatchdog() {
@@ -683,8 +835,12 @@ class LockOverlayAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "LockOverlay"
         // Runs ONLY while overlayView is mounted & screen is awake; stops immediately on unlock/sleep.
-        private const val WATCHDOG_INTERVAL_MS = 40L
+        private const val WATCHDOG_FAST_INTERVAL_MS = 25L
+        private const val WATCHDOG_FALLBACK_INTERVAL_MS = 120L
         private const val AUDIO_CHECK_INTERVAL_MS = 350L
+        private const val SUSPEND_COOLDOWN_MS = 450L
+        private const val USAGE_OVERLAP_WINDOW_MS = 500L
+        private const val EVENT_KEYGUARD_HIDDEN_COMPAT = 18
 
         @Volatile
         var activeInstance: LockOverlayAccessibilityService? = null
@@ -693,6 +849,19 @@ class LockOverlayAccessibilityService : AccessibilityService() {
         fun isRunning(): Boolean = activeInstance != null
 
         fun isOverlayAttached(): Boolean = activeInstance?.overlayView != null
+
+        fun hasUsageStatsPermission(context: Context): Boolean {
+            return runCatching {
+                val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+                } else {
+                    @Suppress("DEPRECATION")
+                    appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+                }
+                mode == AppOpsManager.MODE_ALLOWED
+            }.getOrDefault(false)
+        }
 
         fun isAccessibilityPermissionEnabled(context: Context): Boolean {
             val expected = ComponentName(context, LockOverlayAccessibilityService::class.java).flattenToString()

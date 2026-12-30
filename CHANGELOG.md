@@ -2,6 +2,13 @@
 
 本项目采用 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格记录每个版本的变更，版本号遵循语义化版本（`MAJOR.MINOR.PATCH`）。
 
+## [2.3.3] - 2026-12-30
+
+### Added
+- 新增可选「极速解锁秒隐」（通过 `UsageStatsManager` 捕获解锁早期 `ACTIVITY_RESUMED`/`KEYGUARD_HIDDEN` 信号，含重叠窗口去重与防回弹保护），缓解 ColorOS 解锁动画期间约 300ms 的状态滞后。
+- 未开启额外权限时亦对新鲜的非锁屏界面事件做提前临时挂起（带自动延迟恢复），并保留人脸识别停留锁屏不误隐。
+- 将 `ScheduleDbHelper` 统一为私有构造单例，修复 `SQLiteConnectionPool` 泄漏告警。
+
 ## [2.3.2] - 2026-12-30
 
 ### Fixed

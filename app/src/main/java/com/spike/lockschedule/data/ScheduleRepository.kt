@@ -7,7 +7,7 @@ import java.time.format.DateTimeFormatter
 class ScheduleRepository(context: Context) {
     private val appContext = context.applicationContext
     val prefs = PrefsStore(appContext)
-    val db = ScheduleDbHelper(appContext)
+    val db = ScheduleDbHelper.getInstance(appContext)
     private val calendarRepo = CalendarRepository(appContext)
 
     fun todayKey(): String = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)

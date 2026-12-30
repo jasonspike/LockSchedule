@@ -79,7 +79,7 @@ object SyncEngine {
             return fail(prefs, "缺少仓库配置或 Token", shouldRetry = false)
         }
 
-        val db = ScheduleDbHelper(appCtx)
+        val db = ScheduleDbHelper.getInstance(appCtx)
         db.enqueueBootstrapOpsIfNeeded(prefs)
 
         var totalPulled = 0

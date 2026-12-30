@@ -149,7 +149,7 @@ class SyncSettingsBottomSheet(
 
     private fun refreshStatusPanel(prefs: PrefsStore) {
         val ctx = requireContext()
-        val pending = ScheduleDbHelper(ctx).getPendingOutboxCount()
+        val pending = ScheduleDbHelper.getInstance(ctx).getPendingOutboxCount()
         val lines = mutableListOf<String>()
         if (prefs.syncEnabled && TokenStore.hasToken(ctx)) {
             val timeText = if (prefs.lastSyncAt > 0L) {

@@ -232,4 +232,6 @@
     <string name="lock_pill_tip">提示：默认仅显示当前待办，轻点卡片展开全部；横滑卡片/标题可临时收起。</string>
     <string name="lock_perm_notif_listener_ok">智能避让通知：已开启（仅计数，不读内容）</string>
     <string name="lock_perm_notif_listener_off">开启「智能避让其他通知」（防与微信等通知重叠）</string>
+    <string name="lock_perm_usage_ok">极速解锁秒隐：已开启</string>
+    <string name="lock_perm_usage_off">极速解锁秒隐（可选 · 开启使用情况权限）</string>
 </resources>

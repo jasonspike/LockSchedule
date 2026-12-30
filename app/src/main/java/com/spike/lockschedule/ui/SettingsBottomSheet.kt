@@ -171,7 +171,7 @@ class SettingsBottomSheet(
         )
 
         if (prefs.syncEnabled && TokenStore.hasToken(ctx)) {
-            val pending = ScheduleDbHelper(ctx).getPendingOutboxCount()
+            val pending = ScheduleDbHelper.getInstance(ctx).getPendingOutboxCount()
             if (pending > 0) {
                 binding.tvSyncStatusBadge.text = getString(R.string.sync_status_pending, pending)
                 binding.tvSyncStatusBadge.setTextColor(ContextCompat.getColor(ctx, R.color.accent))

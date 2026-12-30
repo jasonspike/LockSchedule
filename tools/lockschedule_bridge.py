@@ -278,13 +278,15 @@ def materialize_ops(ops: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]
 
         if op_type == "task.create" and tid:
             if tid not in tasks:
+                target_d = str(data.get("target_date") or op.get("date") or "")
+                start_d = str(data.get("start_date") or target_d)
                 tasks[tid] = {
                     "task_id": tid,
                     "title": str(data.get("title", "")).strip(),
                     "time_label": str(data.get("time_label", "")).strip(),
                     "is_daily": bool(data.get("is_daily", False)),
-                    "start_date": str(data.get("start_date", "")),
-                    "target_date": str(data.get("target_date", "")),
+                    "start_date": start_d,
+                    "target_date": target_d,
                     "end_date_exclusive": data.get("end_date_exclusive"),
                     "sort_order": int(data.get("sort_order", 0)),
                     "updated_at": at,
@@ -310,7 +312,8 @@ def materialize_ops(ops: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]
             ck = (tid, date_str)
             prev = completions.get(ck)
             if prev is None or at >= prev["at"]:
-                completions[ck] = {"completed": bool(data.get("completed", False)), "at": at}
+                is_done = bool(data["done"]) if "done" in data else bool(data.get("completed", False))
+                completions[ck] = {"completed": is_done, "at": at}
         elif op_type == "note.set" and date_str:
             n = notes.setdefault(date_str, {"user_note": "", "note_at": 0, "agent_summary": "", "summary_agent": "", "summary_at": 0})
             if at >= n["note_at"]:
@@ -320,7 +323,7 @@ def materialize_ops(ops: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]
             n = notes.setdefault(date_str, {"user_note": "", "note_at": 0, "agent_summary": "", "summary_agent": "", "summary_at": 0})
             if at >= n["summary_at"]:
                 n["agent_summary"] = str(data.get("agent_summary", ""))
-                n["summary_agent"] = str(data.get("summary_agent", op.get("actor", "")))
+                n["summary_agent"] = str(data.get("agent_name") or data.get("summary_agent") or op.get("actor", ""))
                 n["summary_at"] = at
 
     return tasks, completions, notes
@@ -511,12 +514,13 @@ def bridge_push_task(
             "type": "task.create",
             "at": _now_ms(),
             "task_id": task_id,
+            "date": resolved_date,
             "data": {
                 "title": clean_title,
                 "time_label": time_label.strip(),
                 "is_daily": bool(is_daily),
-                "start_date": resolved_date if is_daily else "",
-                "target_date": "" if is_daily else resolved_date,
+                "start_date": resolved_date,
+                "target_date": resolved_date,
                 "sort_order": _now_ms() // 1000,
             },
         }
@@ -576,8 +580,7 @@ def bridge_write_summary(
             "date": resolved_date,
             "data": {
                 "agent_summary": clean_text,
-                "summary_agent": agent.strip() or "Agent",
-                "summary_updated_at": now,
+                "agent_name": agent.strip() or "Agent",
             },
         }
         accepted, _, rev, _ = _append_ops_unlocked(dd, [json.dumps(op, ensure_ascii=False)])

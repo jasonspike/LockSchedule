@@ -123,7 +123,7 @@ class LocalBridgeAndMcpTest(unittest.TestCase):
             )
             self.assertEqual(st, 304)
 
-            # Phone posts completion op (twice -> idempotent dedup)
+            # Phone posts completion op using Android's real {"done": true} schema (twice -> idempotent dedup)
             comp_op = json.dumps(
                 {
                     "op_id": "comp-1",
@@ -133,7 +133,7 @@ class LocalBridgeAndMcpTest(unittest.TestCase):
                     "at": 1798640000000,
                     "task_id": created["task_id"],
                     "date": "2026-12-30",
-                    "data": {"completed": True},
+                    "data": {"done": True, "completed_at": 1798640000000},
                 }
             )
             st, _, body = self._http_json(
@@ -158,7 +158,18 @@ class LocalBridgeAndMcpTest(unittest.TestCase):
             self.assertEqual(res["accepted"], 0)
             self.assertEqual(res["duplicates"], 1)
 
-            # Write summary preserves separation from user note
+            # Daily task emits valid YYYY-MM-DD for date/target_date/start_date (never empty string)
+            daily = bridge.bridge_push_task(
+                title="Daily reading",
+                data_dir=self.data_dir,
+                date_str="2026-12-30",
+                is_daily=True,
+                start_date="2026-12-30",
+                request_id="req-daily-1",
+            )
+            self.assertTrue(daily["ok"])
+
+            # Write summary preserves separation from user note and uses agent_name
             bridge.bridge_write_summary(
                 text="Great progress",
                 data_dir=self.data_dir,
@@ -166,11 +177,25 @@ class LocalBridgeAndMcpTest(unittest.TestCase):
                 agent="Antigravity",
                 request_id="sum-1",
             )
+            head_lines = [
+                json.loads(ln)
+                for ln in (self.data_dir / "head.jsonl").read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            for op in head_lines:
+                if op["type"] == "task.create":
+                    self.assertEqual(op["date"], "2026-12-30")
+                    self.assertEqual(op["data"]["target_date"], "2026-12-30")
+                    self.assertEqual(op["data"]["start_date"], "2026-12-30")
+                if op["type"] == "summary.set":
+                    self.assertEqual(op["data"]["agent_name"], "Antigravity")
+
             pulled = bridge.bridge_pull(self.data_dir, date_str="2026-12-30", include_notes=True)
             day = pulled["days"][0]
             self.assertEqual(day["completed"], 1)
-            self.assertEqual(day["total"], 1)
+            self.assertEqual(day["total"], 2)
             self.assertEqual(day["agent_summary"], "Great progress")
+            self.assertEqual(day["summary_agent"], "Antigravity")
         finally:
             server.shutdown()
             server.server_close()

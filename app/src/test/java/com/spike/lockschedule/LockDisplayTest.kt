@@ -11,6 +11,8 @@ import com.spike.lockschedule.notification.LockNotificationManager
 import com.spike.lockschedule.notification.NotificationActionReceiver
 import com.spike.lockschedule.sync.BridgeFetchResult
 import com.spike.lockschedule.sync.LocalBridgeClient
+import com.spike.lockschedule.sync.SyncOperation
+import com.spike.lockschedule.sync.SyncProtocol
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -224,5 +226,42 @@ class LockDisplayTest : DatabaseTest() {
             runCatching { server.close() }
             worker.join(1_000)
         }
+    }
+
+    @Test
+    fun bridgeOpSchemaPassesStrictSyncProtocolAndAppliesToDb() {
+        val dateStr = LocalDate.now().toString()
+        val jsonl = listOf(
+            """{"op_id":"b-create-1","v":1,"actor":"antigravity","type":"task.create","at":1798640000100,"task_id":"task-single-1","date":"$dateStr","data":{"title":"Single Bridge Task","time_label":"09:00","is_daily":false,"start_date":"$dateStr","target_date":"$dateStr","sort_order":100}}""",
+            """{"op_id":"b-create-2","v":1,"actor":"antigravity","type":"task.create","at":1798640000200,"task_id":"task-daily-1","date":"$dateStr","data":{"title":"Daily Bridge Habit","time_label":"21:00","is_daily":true,"start_date":"$dateStr","target_date":"$dateStr","sort_order":200}}""",
+            """{"op_id":"b-comp-1","v":1,"actor":"android-phone","type":"completion.set","at":1798640000300,"task_id":"task-single-1","date":"$dateStr","data":{"done":true,"completed_at":1798640000300}}""",
+            """{"op_id":"b-note-1","v":1,"actor":"android-phone","type":"note.set","at":1798640000400,"date":"$dateStr","data":{"user_note":"User diary line"}}""",
+            """{"op_id":"b-sum-1","v":1,"actor":"antigravity","type":"summary.set","at":1798640000500,"date":"$dateStr","data":{"agent_summary":"Agent review line","agent_name":"Antigravity"}}"""
+        ).joinToString("\n") + "\n"
+
+        val parsed = SyncProtocol.validateJsonl(jsonl).getOrThrow()
+        assertEquals(5, parsed.size)
+
+        val db = ScheduleDbHelper.getInstance(app)
+        val applied = db.applyRemoteOpsInTransaction(
+            remoteOps = parsed.map { SyncOperation.fromParsedOp(it) },
+            applyAgentSummary = true,
+            applyNotes = true
+        )
+        assertEquals(5, applied)
+
+        val repo = ScheduleRepository(app)
+        val items = repo.loadTodayItems()
+        val single = items.firstOrNull { it.title == "Single Bridge Task" }
+        val daily = items.firstOrNull { it.title == "Daily Bridge Habit" }
+        assertNotNull(single)
+        assertNotNull(daily)
+        assertTrue(single!!.isCompleted)
+        assertFalse(daily!!.isCompleted)
+
+        val note = repo.getDailyNote(LocalDate.now())
+        assertEquals("User diary line", note.userNote)
+        assertEquals("Agent review line", note.agentSummary)
+        assertEquals("Antigravity", note.agentName)
     }
 }

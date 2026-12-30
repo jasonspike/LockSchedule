@@ -7,6 +7,7 @@ import com.spike.lockschedule.data.PrefsStore
 import com.spike.lockschedule.data.ScheduleDbHelper
 import com.spike.lockschedule.data.ScheduleRepository
 import com.spike.lockschedule.lockscreen.LockDisplayCoordinator
+import com.spike.lockschedule.notification.LockCardKeepAliveService
 import com.spike.lockschedule.notification.LockNotificationManager
 import com.spike.lockschedule.notification.NotificationActionReceiver
 import com.spike.lockschedule.sync.BridgeFetchResult
@@ -16,6 +17,7 @@ import com.spike.lockschedule.sync.SyncProtocol
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -263,5 +265,39 @@ class LockDisplayTest : DatabaseTest() {
         assertEquals("User diary line", note.userNote)
         assertEquals("Agent review line", note.agentSummary)
         assertEquals("Antigravity", note.agentName)
+    }
+
+    @Test
+    fun keepAliveServiceUsesSingleNotificationIdAndStopsOnDisable() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        PrefsStore(app).hasSeeded = true
+        val db = ScheduleDbHelper.getInstance(app)
+        val today = LocalDate.now().toString()
+        val taskId = db.insertTask("KeepAlive Task", "22:00", false, today)
+        val task = db.getTaskById(taskId)!!
+        val key = ScheduleDbHelper.taskSyncKey(task.syncId)
+
+        assertTrue(LockNotificationManager.shouldKeepAlive(app))
+
+        val controller = Robolectric.buildService(LockCardKeepAliveService::class.java).create().startCommand(0, 1)
+        try {
+            assertTrue(LockCardKeepAliveService.isRunning)
+            val activeIds = manager.activeNotifications.map { it.id }.toSet()
+            assertEquals(setOf(LockNotificationManager.NOTIFICATION_ID), activeIds)
+
+            // Disable master switch -> stops cleanly and removes notification.
+            coordinator.setMasterEnabled(app, false)
+            assertFalse(LockNotificationManager.shouldKeepAlive(app))
+            assertFalse(manager.activeNotifications.any { it.id == LockNotificationManager.NOTIFICATION_ID })
+
+            // Re-enable and mark all tasks done -> shouldKeepAlive becomes false when autoHide is on.
+            coordinator.setMasterEnabled(app, true)
+            assertTrue(LockNotificationManager.shouldKeepAlive(app))
+            db.setCompleted(key, today, true, task.title, task.timeLabel)
+            assertFalse(LockNotificationManager.shouldKeepAlive(app))
+        } finally {
+            controller.destroy()
+        }
+        assertFalse(LockCardKeepAliveService.isRunning)
     }
 }

@@ -83,19 +83,57 @@ object LockNotificationManager {
         nm.cancel(NOTIFICATION_ID)
     }
 
+    fun shouldKeepAlive(context: Context): Boolean {
+        val repo = ScheduleRepository(context)
+        val prefs = repo.prefs
+        if (!prefs.lockCardEnabled || !hasNotificationPermission(context)) return false
+        val items = repo.loadTodayItems()
+        val total = items.size
+        val remaining = items.count { !it.isCompleted }
+        return LockDisplayCoordinator.hasVisibleLockContent(total, remaining, prefs.autoHideWhenAllDone)
+    }
+
     fun refresh(context: Context, forceRepost: Boolean = false) {
+        val notif = buildNotification(context)
+        if (notif == null) {
+            cancel(context)
+            return
+        }
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        try {
+            if (forceRepost && !LockCardKeepAliveService.isRunning) {
+                nm.cancel(NOTIFICATION_ID)
+            }
+            nm.notify(NOTIFICATION_ID, notif)
+        } catch (_: SecurityException) {
+            // Permission revoked mid-call
+        }
+    }
+
+    fun buildTransientForegroundNotification(context: Context): Notification {
+        ensureChannel(context)
+        return NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notif_check)
+            .setContentTitle(context.getString(R.string.app_name))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .build()
+    }
+
+    fun buildNotification(context: Context): Notification? {
         val repo = ScheduleRepository(context)
         val prefs = repo.prefs
 
         if (!prefs.lockCardEnabled) {
-            cancel(context)
-            return
+            return null
         }
 
         ensureChannel(context)
         if (!hasNotificationPermission(context)) {
-            cancel(context)
-            return
+            return null
         }
 
         val todayStr = repo.todayKey()
@@ -104,8 +142,7 @@ object LockNotificationManager {
         val remaining = items.count { !it.isCompleted }
 
         if (!LockDisplayCoordinator.hasVisibleLockContent(total, remaining, prefs.autoHideWhenAllDone)) {
-            cancel(context)
-            return
+            return null
         }
 
         val totalPages = ceil(total / PAGE_SIZE.toDouble()).toInt().coerceAtLeast(1)
@@ -144,7 +181,7 @@ object LockNotificationManager {
         // Intentionally omit setSilent(true) and use CATEGORY_REMINDER + sortKey="0000"
         // so OEM lock screens (e.g. ColorOS) keep the card elevated instead of folding it into Silent.
         // Sound and vibration remain completely off at the NotificationChannel level.
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notif_check)
             .setColor(ContextCompat.getColor(context, R.color.accent))
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
@@ -162,16 +199,6 @@ object LockNotificationManager {
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
-
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        try {
-            if (forceRepost) {
-                nm.cancel(NOTIFICATION_ID)
-            }
-            nm.notify(NOTIFICATION_ID, notification)
-        } catch (_: SecurityException) {
-            // Permission revoked mid-call
-        }
     }
 
     private fun buildCollapsedView(

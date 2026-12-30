@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import com.spike.lockschedule.data.PrefsStore
+import com.spike.lockschedule.notification.LockCardKeepAliveService
 import com.spike.lockschedule.notification.LockNotificationManager
 import com.spike.lockschedule.widget.ScheduleWidgetProvider
 
@@ -55,7 +56,7 @@ object LockDisplayCoordinator {
         val appCtx = context.applicationContext
         PrefsStore(appCtx).lockCardEnabled = enabled
         if (enabled) {
-            sync(appCtx, forceRepost = true)
+            sync(appCtx, forceRepost = true, allowStartForeground = true)
         } else {
             revokeAll(appCtx)
         }
@@ -64,19 +65,26 @@ object LockDisplayCoordinator {
     fun revokeAll(context: Context) {
         val appCtx = context.applicationContext
         runOnMain {
+            LockCardKeepAliveService.syncState(appCtx, allowStartForeground = false)
             LockNotificationManager.cancel(appCtx)
             ScheduleWidgetProvider.refreshAll(appCtx)
         }
     }
 
-    fun sync(context: Context, forceRepost: Boolean = false) {
+    fun sync(
+        context: Context,
+        forceRepost: Boolean = false,
+        allowStartForeground: Boolean = false
+    ) {
         val appCtx = context.applicationContext
         val action = Runnable {
             val prefs = PrefsStore(appCtx)
             if (!prefs.lockCardEnabled) {
+                LockCardKeepAliveService.syncState(appCtx, allowStartForeground = false)
                 LockNotificationManager.cancel(appCtx)
             } else {
                 LockNotificationManager.refresh(appCtx, forceRepost = forceRepost)
+                LockCardKeepAliveService.syncState(appCtx, allowStartForeground = allowStartForeground)
             }
             ScheduleWidgetProvider.refreshAll(appCtx)
         }

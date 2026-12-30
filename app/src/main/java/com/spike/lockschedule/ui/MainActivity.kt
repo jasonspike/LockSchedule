@@ -106,7 +106,7 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            LockDisplayCoordinator.sync(this, forceRepost = true)
+            LockDisplayCoordinator.sync(this, forceRepost = true, allowStartForeground = true)
             updateLockBanner()
             val msg = if (repo.prefs.lockCardEnabled) {
                 getString(R.string.msg_notif_enabled)
@@ -144,7 +144,7 @@ class MainActivity : AppCompatActivity() {
         repo = ScheduleRepository(this)
         LockNotificationManager.ensureChannel(this)
         MidnightResetReceiver.scheduleNextMidnight(this)
-        LockDisplayCoordinator.sync(this, forceRepost = false)
+        LockDisplayCoordinator.sync(this, forceRepost = false, allowStartForeground = true)
         SyncScheduler.updatePeriodicSchedule(this)
         UpdateManager.cleanupOldApks(this)
 
@@ -560,7 +560,7 @@ class MainActivity : AppCompatActivity() {
                 onOpenNotifSettings = { openNotificationChannelSettings() },
                 onRefreshNow = {
                     if (repo.prefs.lockCardEnabled) {
-                        LockDisplayCoordinator.sync(this, forceRepost = true)
+                        LockDisplayCoordinator.sync(this, forceRepost = true, allowStartForeground = true)
                         Snackbar.make(binding.root, R.string.msg_refreshed, Snackbar.LENGTH_SHORT).show()
                     } else {
                         LockDisplayCoordinator.revokeAll(this)
@@ -813,7 +813,7 @@ class MainActivity : AppCompatActivity() {
 
         // Lock screen ALWAYS reflects real today (never selectedDate!)
         if (syncNotification) {
-            LockDisplayCoordinator.sync(this, forceRepost = false)
+            LockDisplayCoordinator.sync(this, forceRepost = false, allowStartForeground = true)
         }
     }
 
